@@ -1,0 +1,79 @@
+{
+  "name": "Office",
+  "category": "Documents & collaboration",
+  "headline": "Connected thoughts. Shared work.",
+  "description": "Keep documents, canvases, slides and spreadsheets together in one workspace. Work locally on desktop or open your hosted workspace with Gravitas.",
+  "platforms": [
+    "macOS",
+    "Windows",
+    "Linux",
+    "Web",
+    "Work on Android"
+  ],
+  "features": [
+    [
+      "More than one document shape",
+      "Connect written notes, visual canvases, presentations and spreadsheets inside the same workspace."
+    ],
+    [
+      "Edit together",
+      "A Go HTTP/WebSocket backend coordinates shared documents across connected clients."
+    ],
+    [
+      "A local desktop workspace",
+      "The Electron application owns its local backend and application-data directory, so the desktop workspace stays available offline."
+    ],
+    [
+      "Pick up on the web",
+      "The hosted app at work.gravitas.cool connects your Gravitas account. Bazaar’s Work Android wrapper opens that same hosted workspace."
+    ]
+  ],
+  "connections": [
+    [
+      "HTTP / WebSocket",
+      "Document operations and realtime collaborative updates."
+    ],
+    [
+      "Gravitas PKCE",
+      "Account sign-in for the hosted workspace."
+    ],
+    [
+      "Electron / local Go backend",
+      "The desktop shell owns the local workspace process and storage."
+    ]
+  ],
+  "note": "A local desktop workspace and a hosted workspace use their own storage. The Work Android wrapper requires a connection and is published by the appstore repository.",
+  "accent": "#c0b6ef",
+  "icon": "office.png",
+  "live": "https://work.gravitas.cool",
+  "evidence": [
+    "README.md"
+  ],
+  "slug": "office",
+  "repository": "https://github.com/jeethsuresh/office",
+  "canonical": "https://jeethsuresh.github.io/office/",
+  "reviewed_on": "2026-11-29",
+  "source_revision": "6a833601a2284ff9bb01b601dd77efdfc97cbc2f",
+  "store_listing": true,
+  "store_url": "https://apps.gravitas.cool/apps/office",
+  "store_label": "View in Bazaar",
+  "icon_file": "product.png",
+  "related": [
+    {
+      "repo": "appstore",
+      "name": "Bazaar"
+    },
+    {
+      "repo": "river",
+      "name": "River"
+    },
+    {
+      "repo": "spacetime",
+      "name": "Spacetime"
+    },
+    {
+      "repo": "iam-server",
+      "name": "Gravitas"
+    }
+  ]
+}

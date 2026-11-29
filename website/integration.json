@@ -1,0 +1,26 @@
+{
+  "name": "Office",
+  "slug": "office",
+  "repository": "https://github.com/jeethsuresh/office",
+  "canonical": "https://jeethsuresh.github.io/office/",
+  "reviewed_on": "2026-11-29",
+  "source_revision": "6a833601a2284ff9bb01b601dd77efdfc97cbc2f",
+  "pcr_role": "none",
+  "provided_protocols": [],
+  "consumed_protocols": [],
+  "registry_api_version": null,
+  "interfaces": [
+    [
+      "HTTP / WebSocket",
+      "Document operations and realtime collaborative updates."
+    ],
+    [
+      "Gravitas PKCE",
+      "Account sign-in for the hosted workspace."
+    ],
+    [
+      "Electron / local Go backend",
+      "The desktop shell owns the local workspace process and storage."
+    ]
+  ]
+}
