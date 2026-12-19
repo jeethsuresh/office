@@ -137,6 +137,10 @@
                 ],
                 "env": [
                   {
+                    "name": "OFFICE_LEGACY_OWNER",
+                    "value": "jeeth@gravitas.cool"
+                  },
+                  {
                     "name": "GRAVITAS_REQUIRED",
                     "value": "true"
                   },

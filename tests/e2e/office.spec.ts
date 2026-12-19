@@ -27,10 +27,9 @@ test("desktop flow: folders, rich text, drawing, slide layouts, minimap, and ins
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
-  await expect(page.getByText("All changes saved")).toBeVisible();
-  await page
-    .getByRole("button", { name: "Open workspace", exact: true })
-    .click();
+  await expect(page.getByRole("heading", {name:"Home",exact:true})).toBeVisible();
+  await expect(page.locator(".home-sidebar")).toBeVisible();
+  await expect(page.locator(".document-view")).toHaveCount(0);
   await page.getByRole("button", { name: "New folder", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill(`Ideas ${Date.now()}`);
   await page.getByRole("button", { name: "Create", exact: true }).click();
@@ -247,8 +246,8 @@ test("mobile profile keeps navigation, editing, drawing, and horizontal slides u
   request,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
-  await expect(page.locator(".sidebar")).toHaveCount(0);
+  await page.goto("/#document=welcome");
+  await expect(page.locator(".home-sidebar")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Open workspace", exact: true }),
   ).toBeVisible();

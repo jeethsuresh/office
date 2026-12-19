@@ -6,7 +6,7 @@ import { ToolButton } from "./Toolbar";
 const Context = createContext<{
   target: HTMLElement | null;
   setTarget: (element: HTMLSpanElement | null) => void;
-  onDelete: () => void;
+  onDelete?: () => void;
 } | null>(null);
 
 export function BlockActionsProvider({
@@ -14,7 +14,7 @@ export function BlockActionsProvider({
   onDelete,
 }: {
   children: ReactNode;
-  onDelete: () => void;
+  onDelete?: () => void;
 }) {
   const [target, setTarget] = useState<HTMLSpanElement | null>(null);
   return (
@@ -43,21 +43,25 @@ export function BlockActions({
   const scope = useContext(Context);
   const controls = (
     <>
-      <ToolButton
-        label={undo.label}
-        onClick={undo.run}
-        disabled={undo.disabled}
-      >
-        <Undo2 size={16} />
-      </ToolButton>
-      <ToolButton
-        label={redo.label}
-        onClick={redo.run}
-        disabled={redo.disabled}
-      >
-        <Redo2 size={16} />
-      </ToolButton>
-      {!compact && scope && (
+      {scope?.onDelete && (
+        <>
+          <ToolButton
+            label={undo.label}
+            onClick={undo.run}
+            disabled={undo.disabled}
+          >
+            <Undo2 size={16} />
+          </ToolButton>
+          <ToolButton
+            label={redo.label}
+            onClick={redo.run}
+            disabled={redo.disabled}
+          >
+            <Redo2 size={16} />
+          </ToolButton>
+        </>
+      )}
+      {!compact && scope?.onDelete && (
         <ToolButton label="Delete block" onClick={scope.onDelete}>
           <Trash2 size={16} />
         </ToolButton>

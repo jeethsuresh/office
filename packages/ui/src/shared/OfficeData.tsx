@@ -75,7 +75,9 @@ export class OfficeData {
   private attach(session: DocumentSession) {
     this.sessions.set(session.id, session);
     const api = new DocumentAPI(session.id, session.doc);
-    const timestamps = trackBlockUpdates(session.doc);
+    const timestamps = session.readOnly
+      ? () => {}
+      : trackBlockUpdates(session.doc);
     this.APIs.set(session.id, api);
     const content = api.subscribe(() => {
       this.emit();
@@ -119,6 +121,9 @@ export class OfficeData {
     this.emit();
     this.schedule();
   }
+  isShared(id: string) {
+    return this.documents.some((d) => d.id === id && d.shared);
+  }
   name(id: string) {
     return (
       this.documents.find((document) => document.id === id)?.name ??
@@ -136,6 +141,8 @@ export class OfficeData {
         this.user,
         this.namespace,
         true,
+        true,
+        this.api.link,
       );
       this.attach(session);
     }
@@ -228,7 +235,9 @@ export class OfficeData {
   async open(urn: string) {
     const ref = parseURN(urn);
     if (!ref) return;
-    location.hash = referenceURL(urn).slice(1);
+    location.hash =
+      referenceURL(urn).slice(1) +
+      (this.api.link ? "&link=" + this.api.link : "");
   }
   private schedule() {
     clearTimeout(this.timer);

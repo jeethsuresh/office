@@ -255,17 +255,21 @@ export function SlidesEditor({
         fullscreen={fullscreen}
         fullscreenLabel="Fullscreen slides"
       >
-        <span className="rail-label">ADD</span>
-        {Object.entries(slideLayouts).map(([id, layout]) => (
-          <ToolButton
-            key={id}
-            label={`Add ${layout.label.toLowerCase()}`}
-            onClick={() => add(id)}
-          >
-            {id === "title" ? <Type size={18} /> : <Layout size={18} />}
-          </ToolButton>
-        ))}
-        <span className="tool-divider" />
+        {!session.readOnly && (
+          <>
+            <span className="rail-label">ADD</span>
+            {Object.entries(slideLayouts).map(([id, layout]) => (
+              <ToolButton
+                key={id}
+                label={`Add ${layout.label.toLowerCase()}`}
+                onClick={() => add(id)}
+              >
+                {id === "title" ? <Type size={18} /> : <Layout size={18} />}
+              </ToolButton>
+            ))}
+            <span className="tool-divider" />
+          </>
+        )}
         <ToolButton
           label="Present slides"
           disabled={!list.length}
@@ -273,21 +277,23 @@ export function SlidesEditor({
         >
           <Play size={17} />
         </ToolButton>
-        <ToolButton
-          label="Delete slide"
-          disabled={!slide}
-          onClick={() => {
-            undo.current?.stopCapturing();
-            if (slide)
-              session.doc.transact(
-                () => slides.delete(slides.toArray().indexOf(slide), 1),
-                LOCAL_ORIGIN,
-              );
-            undo.current?.stopCapturing();
-          }}
-        >
-          <Trash2 size={16} />
-        </ToolButton>
+        {!session.readOnly && (
+          <ToolButton
+            label="Delete slide"
+            disabled={!slide}
+            onClick={() => {
+              undo.current?.stopCapturing();
+              if (slide)
+                session.doc.transact(
+                  () => slides.delete(slides.toArray().indexOf(slide), 1),
+                  LOCAL_ORIGIN,
+                );
+              undo.current?.stopCapturing();
+            }}
+          >
+            <Trash2 size={16} />
+          </ToolButton>
+        )}
         <BlockActions
           fullscreen={fullscreen.active}
           undo={{
@@ -379,10 +385,15 @@ export function SlidesEditor({
             <div className="empty-slides">
               <Layout size={32} />
               <p>No slides</p>
-              <button className="secondary-button" onClick={() => add("title")}>
-                <Plus size={16} />
-                Add a title slide
-              </button>
+              {!session.readOnly && (
+                <button
+                  className="secondary-button"
+                  onClick={() => add("title")}
+                >
+                  <Plus size={16} />
+                  Add a title slide
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -577,18 +588,24 @@ function SlideCard({
             fullscreen={fullscreen}
             fullscreenLabel={`Fullscreen slide ${index + 1}`}
           >
-            <label className="slide-layout-tool">Layout{picker}</label>
-            <ToolButton
-              label="Delete slide"
-              onClick={() =>
-                session.doc.transact(() => {
-                  const slides = block.get("slides") as Y.Array<SharedRecord>;
-                  slides.delete(slides.toArray().indexOf(slide), 1);
-                }, LOCAL_ORIGIN)
-              }
-            >
-              <Trash2 size={16} />
-            </ToolButton>
+            {!session.readOnly && (
+              <>
+                <label className="slide-layout-tool">Layout{picker}</label>
+                <ToolButton
+                  label="Delete slide"
+                  onClick={() =>
+                    session.doc.transact(() => {
+                      const slides = block.get(
+                        "slides",
+                      ) as Y.Array<SharedRecord>;
+                      slides.delete(slides.toArray().indexOf(slide), 1);
+                    }, LOCAL_ORIGIN)
+                  }
+                >
+                  <Trash2 size={16} />
+                </ToolButton>
+              </>
+            )}
           </EditorTools>
         </div>
       )}
@@ -597,65 +614,73 @@ function SlideCard({
           {String(index + 1).padStart(2, "0")} / {layout.label}
         </span>
         <div className="slide-topline-actions">
-          <button
-            className="icon-button"
-            aria-label={`Move slide ${index + 1} earlier`}
-            disabled={index === 0}
-            onClick={() =>
-              moveSlide(
-                block,
-                slide.get("id"),
-                orderedSlides(block)[index - 1].get("id"),
-              )
-            }
-          >
-            <ArrowLeft size={13} />
-          </button>
-          <button
-            className="icon-button"
-            aria-label={`Move slide ${index + 1} later`}
-            disabled={index === orderedSlides(block).length - 1}
-            onClick={() =>
-              moveSlide(
-                block,
-                slide.get("id"),
-                orderedSlides(block)[index + 2]?.get("id") ?? null,
-              )
-            }
-          >
-            <ArrowRight size={13} />
-          </button>
+          {!session.readOnly && (
+            <>
+              <button
+                className="icon-button"
+                aria-label={`Move slide ${index + 1} earlier`}
+                disabled={index === 0}
+                onClick={() =>
+                  moveSlide(
+                    block,
+                    slide.get("id"),
+                    orderedSlides(block)[index - 1].get("id"),
+                  )
+                }
+              >
+                <ArrowLeft size={13} />
+              </button>
+              <button
+                className="icon-button"
+                aria-label={`Move slide ${index + 1} later`}
+                disabled={index === orderedSlides(block).length - 1}
+                onClick={() =>
+                  moveSlide(
+                    block,
+                    slide.get("id"),
+                    orderedSlides(block)[index + 2]?.get("id") ?? null,
+                  )
+                }
+              >
+                <ArrowRight size={13} />
+              </button>
+            </>
+          )}
           <CopyReference
             urn={linkURN}
             label={`Copy slide ${index + 1} reference`}
           />
-          <button
-            className="icon-button"
-            aria-label={`Link from slide ${index + 1}`}
-            onClick={() => setLinkPicker(!linkPicker)}
-          >
-            <Link2 size={14} />
-          </button>
-          {slide.get("layout") === "content" && (
-            <div
-              className="slide-content-switch"
-              aria-label="Slide content type"
-            >
+          {!session.readOnly && (
+            <>
               <button
-                aria-pressed={slide.get("contentKind") === "doc"}
-                onClick={() => slide.set("contentKind", "doc")}
+                className="icon-button"
+                aria-label={`Link from slide ${index + 1}`}
+                onClick={() => setLinkPicker(!linkPicker)}
               >
-                Note
+                <Link2 size={14} />
               </button>
-              <button
-                aria-pressed={slide.get("contentKind") === "canvas"}
-                onClick={() => slide.set("contentKind", "canvas")}
-              >
-                Canvas
-              </button>
-            </div>
+              {slide.get("layout") === "content" && (
+                <div
+                  className="slide-content-switch"
+                  aria-label="Slide content type"
+                >
+                  <button
+                    aria-pressed={slide.get("contentKind") === "doc"}
+                    onClick={() => slide.set("contentKind", "doc")}
+                  >
+                    Note
+                  </button>
+                  <button
+                    aria-pressed={slide.get("contentKind") === "canvas"}
+                    onClick={() => slide.set("contentKind", "canvas")}
+                  >
+                    Canvas
+                  </button>
+                </div>
+              )}
+              {!fullscreen.active && picker}
+            </>
           )}
-          {!fullscreen.active && picker}
           <button
             className="icon-button fullscreen-enter"
             aria-label={`Fullscreen slide ${index + 1}`}
@@ -667,7 +692,11 @@ function SlideCard({
         </div>
       </div>
       <SlideViewport>
-        <Component slide={slide} session={session} readOnly={presenting} />
+        <Component
+          slide={slide}
+          session={session}
+          readOnly={presenting || session.readOnly}
+        />
       </SlideViewport>
       {!!slide.get("links")?.size && (
         <div className="slide-reference-list">
@@ -676,7 +705,11 @@ function SlideCard({
               <ReferenceChip
                 key={id}
                 urn={urn}
-                onRemove={() => slide.get("links").delete(id)}
+                onRemove={
+                  session.readOnly
+                    ? undefined
+                    : () => slide.get("links").delete(id)
+                }
               />
             ),
           )}

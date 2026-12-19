@@ -31,7 +31,7 @@ for (const size of [
         ),
       }),
     );
-    await page.goto("/");
+    await page.goto("/#document=welcome");
     const avatar = page.locator(".account-avatar");
     await expect(avatar).toBeVisible();
     await expect(avatar).toHaveAttribute("aria-label", "Ada Lovelace");

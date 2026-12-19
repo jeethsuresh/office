@@ -130,7 +130,7 @@ func TestOfficeSocketRejectsPostRevocationMutationAndClosesWhenIdle(t *testing.T
 			c, auth, authority := officeBoundFixture(t)
 			svc.Federation = c
 			cookie := officeCookie(t, c, auth)
-			doc, err := st.AddDocument("Owned revocation test", "")
+			doc, err := st.AddDocumentAs(svc.account(gravitas.AppSession{Authorization: auth}), "Owned revocation test", "")
 			if err != nil {
 				t.Fatal(err)
 			}

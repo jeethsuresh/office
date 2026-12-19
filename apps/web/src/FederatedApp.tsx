@@ -3,12 +3,19 @@ import { DeviceFeatures } from "./pwa";
 import { readOfflineSession, rememberSession, forgetSession, networkFailure } from "./offlineSession";
 import React, { useEffect, useRef, useState } from "react";
 import { App } from "@office/ui";
-import { appReturnPath, automaticSignInURL } from "./automaticSignIn";
+import { appReturnPath, automaticSignInURL, linkReturnPath, restoreLink } from "./automaticSignIn";
 import { createSessionMonitor } from "./sessionMonitor";
 import "./auth.css";
 
 type User = { issuer: string; sub: string; name?: string; picture?: string };
 export function FederatedApp() {
+  const readLink = () => new URLSearchParams(location.hash.slice(1)).get("link") ?? "";
+  const [link, setLink] = useState(readLink);
+  useEffect(() => {
+    const change = () => setLink(readLink());
+    window.addEventListener("hashchange", change);
+    return () => window.removeEventListener("hashchange", change);
+  }, []);
   const [user, setUser] = useState<User | null>(null);
   const [local, setLocal] = useState(false);
   const [checking, setChecking] = useState(true);
@@ -31,6 +38,11 @@ export function FederatedApp() {
       sessionStorage.removeItem("office-auth-mode");
       const session = await fetch("/auth/gravitas/session", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(10_000) });
       if (cancelled) return;
+      if (session.ok && location.hash.includes("resume=")) {
+        const hash = restoreLink(location.hash, sessionStorage);
+        history.replaceState(null, "", location.pathname + location.search + hash);
+        setLink(readLink());
+      }
       if (session.ok) { const value = (await session.json() as { user: User }).user; if (cancelled) return; userRef.current = value; setUser(value); rememberSession({user: value, defaultDomain: config.defaultDomain}); setAutoSignIn(config.autoSignIn === true); }
       else if (session.status === 401) { void disconnectPush(); forgetSession(); setAutoSignIn(config.autoSignIn === true); }
       else throw new Error("Sign-in is temporarily unavailable");
@@ -63,7 +75,7 @@ export function FederatedApp() {
     document.addEventListener("visibilitychange", visibility);
     return () => { cancelled = true; monitor.dispose(); clearInterval(interval); window.removeEventListener("office:unauthorized", expired); window.removeEventListener("focus", resume); window.removeEventListener("online", resume); window.removeEventListener("pageshow", resume); document.removeEventListener("visibilitychange", visibility); };
   }, []);
-  const automaticURL = automaticSignInURL({ enabled: autoSignIn && !local, hasSession: !!user, attempted: automaticAttempted.current, location });
+  const automaticURL = automaticSignInURL({ enabled: autoSignIn && !local && !link, hasSession: !!user, attempted: automaticAttempted.current, location });
   useEffect(() => {
     if (checking || !automaticURL || automaticAttempted.current) return;
     automaticAttempted.current = true;
@@ -74,9 +86,23 @@ export function FederatedApp() {
   if (!user) {
     const next = appReturnPath(location);
     const query = new URLSearchParams({ next }).toString();
+    if (link && /^[a-f0-9]{48}$/.test(link) && federatedRef.current) {
+      return <div className="office-signed-in">
+        <div className="office-session-bar"><span>Public link</span>
+          <button type="button" onClick={() => {
+            try {
+              const next = linkReturnPath(location.hash, sessionStorage);
+              location.assign("/login?auto=off&" + new URLSearchParams({next}));
+            } catch {setError("Enable tab storage to save this link when signing in.")}
+          }}>Sign in to save to Shared with Me</button>
+          {error && <span role="alert">{error}</span>}
+        </div>
+        <div className="office-workspace"><App key={link} publicLink={link} /></div>
+      </div>;
+    }
     return <main className="office-auth"><section className="office-auth-card">
       <span className="office-auth-kicker">GRAVITAS · OFFICE</span><h1>A place to work together.</h1>
-      <p>Sign in with your Gravitas account to open the shared workspace.</p>
+      <p>Sign in with your Gravitas account to open your workspace.</p>
       {error && <p role="alert">{error}</p>}
       <form className="gravitas-login" action="/auth/gravitas/start" method="get">
         <input type="hidden" name="next" value={next} />

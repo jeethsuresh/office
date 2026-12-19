@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"office/backend/internal/gravitas"
+	"office/backend/internal/store"
 	"office/backend/internal/storecatalog"
 	"strings"
 )
@@ -22,7 +23,7 @@ func (s *Server) federationError(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) validateLiveSession(ctx context.Context) error {
-	if s.Federation == nil {
+	if a, _ := ctx.Value(principalKey{}).(store.Principal); s.Federation == nil || a.Link != "" {
 		return nil
 	}
 	bound, ok := ctx.Value(federatedSessionKey{}).(gravitas.AppSession)
@@ -73,6 +74,10 @@ func (s *Server) federated(next http.Handler) http.Handler {
 				fail(w, 400, errors.New("Sign-in could not be completed; start again from the Office login page"))
 				return
 			}
+			if identity.UserID == "" {
+				fail(w, 400, errors.New("Office needs your verified Gravitas username for sharing. Sign in again and approve username access."))
+				return
+			}
 			if err = c.SetSession(w, identity); err != nil {
 				fail(w, 500, errors.New("Unable to create Office session"))
 				return
@@ -85,6 +90,12 @@ func (s *Server) federated(next http.Handler) http.Handler {
 			identity, err := c.Session(r)
 			if err != nil {
 				s.federationError(w, err)
+				return
+			}
+			// Pre-sharing sessions did not request profile.username. Renew those
+			// sessions before looking up a reserved Home or invitations.
+			if identity.UserID == "" {
+				s.federationError(w, gravitas.ErrLoginRequired)
 				return
 			}
 			if identity.Picture != "" {
@@ -123,19 +134,46 @@ func (s *Server) federated(next http.Handler) http.Handler {
 		})
 	}
 	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.Federation != nil && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/health" && r.URL.Path != "/api/readyz" && r.URL.Path != "/api/session-readyz" {
+		if s.Federation == nil {
+			r = asPrincipal(r, store.Principal{Local: true})
+		} else if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/health" && r.URL.Path != "/api/readyz" && r.URL.Path != "/api/session-readyz" {
 			w.Header().Set("Cache-Control", "no-store")
+			if token := publicCredential(r); token != "" {
+				if len(token) != 48 || !store.ValidID(token) || (r.Method != http.MethodGet && !s.Federation.ValidMutation(r)) {
+					fail(w, 403, store.ErrForbidden)
+					return
+				}
+				next.ServeHTTP(w, asPrincipal(r, store.Principal{Link: token}))
+				return
+			}
 			bound, err := s.Federation.AppSession(r, gravitas.SessionCookie)
 			if err != nil {
 				s.federationError(w, err)
 				return
 			}
+			if bound.Authorization.UserID == "" {
+				s.federationError(w, gravitas.ErrLoginRequired)
+				return
+			}
 			ctx, cancel := context.WithDeadline(r.Context(), bound.ExpiresAt)
 			defer cancel()
 			ctx = context.WithValue(ctx, federatedSessionKey{}, bound)
-			r = r.WithContext(ctx)
+			r = asPrincipal(r.WithContext(ctx), s.account(bound))
 			if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && !s.Federation.ValidMutation(r) {
 				fail(w, 403, errors.New("request verification required"))
+				return
+			}
+			// A different tab may have switched the browser cookie. Never apply
+			// stale actions or cache the new Home under the previous account.
+			if expected := r.Header.Get("X-Office-Account"); expected != "" {
+				id, err := url.PathUnescape(expected)
+				if err != nil || id != principal(r).ID {
+					fail(w, 409, errors.New("account changed"))
+					return
+				}
+			}
+			if err := s.Store.SignIn(principal(r)); err != nil {
+				fail(w, 500, errors.New("could not load your home"))
 				return
 			}
 		}

@@ -67,7 +67,7 @@ async function assertFullscreen(page: Page, selector: string) {
 test("wheel, keyboard and touch stay inside editors; explicit navigation selects blocks/slides", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#document=welcome");
   await expect(page.getByText("All changes saved")).toBeVisible();
   await atCenter(page, page.locator(".office-block.is-active .block-heading"));
   await page.mouse.wheel(0, 1600);
@@ -134,7 +134,7 @@ test("fullscreen keeps mounted note/canvas state, supports slide/deck/content, X
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/");
+  await page.goto("/#document=welcome");
   await expect(page.getByText("All changes saved")).toBeVisible();
   const note = page.getByLabel("Document text", { exact: true });
   await note.fill("A focused thought.");
@@ -253,7 +253,7 @@ for (const viewport of [
     await page.addInitScript(() => {
       Object.defineProperty(document, "fullscreenEnabled", { value: false });
     });
-    await page.goto("/");
+    await page.goto("/#document=welcome");
     await page
       .getByRole("button", { name: "Map: slide 2", exact: true })
       .click();
@@ -318,7 +318,7 @@ test("mobile vertical swipes stay captured, horizontal swipes snap slides, and t
   const page = await context.newPage();
   const client = await context.newCDPSession(page);
   try {
-    await page.goto(baseURL!);
+    await page.goto(baseURL!+"/#document=welcome");
     await expect(page.getByText("All changes saved")).toBeVisible();
     const header = (await page
       .locator(".office-block.is-active .block-heading")
@@ -386,7 +386,7 @@ for (const viewport of [
     page,
   }) => {
     await page.setViewportSize(viewport);
-    await page.goto("/");
+    await page.goto("/#document=welcome");
     await expect(page.getByText("All changes saved")).toBeVisible();
     const title =
       "A long block title that must remain fully readable, including this final phrase";
@@ -438,7 +438,7 @@ async function expectSlideSnap(page: Page, index: number) {
 test("horizontal wheel scrolling snaps slides in both directions and fullscreen, while embedded canvas keeps its gestures", async ({
   page,
 }) => {
-  await page.goto("/");
+  await page.goto("/#document=welcome");
   await page.getByRole("button", { name: "Map: slide 1", exact: true }).click();
   const track = page.locator(".slide-track");
   const distance = (await track.boundingBox())!.width * 0.8;
@@ -474,7 +474,7 @@ test("fullscreen map expands over controls and navigates blocks and slides withi
 }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/");
+  await page.goto("/#document=welcome");
   const note = page.getByLabel("Document text", { exact: true });
   await note.fill("Retain this editor while navigating in fullscreen.");
   await note.evaluate((el) => {
@@ -590,7 +590,7 @@ test("mobile fullscreen navigator opens by tap and moves between individually fo
     await page.addInitScript(() =>
       Object.defineProperty(document, "fullscreenEnabled", { value: false }),
     );
-    await page.goto(baseURL!);
+    await page.goto(baseURL!+"/#document=welcome");
     await page.getByRole("button", { name: "Map: slide 2", exact: true }).tap();
     await page.getByLabel("Slide note", { exact: true }).focus();
     await page

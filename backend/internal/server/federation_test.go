@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"office/backend/internal/gravitas"
 	"office/backend/internal/store"
 	"strings"
 	"testing"
@@ -63,7 +64,7 @@ func TestFederatedGuardCoversAPIAndWebSocket(t *testing.T) {
 	if w.Code != 200 || w.Result().Cookies()[0].MaxAge != -1 {
 		t.Fatal("logout did not clear session")
 	}
-	doc, err := st.AddDocument("Socket test", "")
+	doc, err := st.AddDocumentAs(svc.account(gravitas.AppSession{Authorization: identity}), "Socket test", "")
 	if err != nil {
 		t.Fatal(err)
 	}

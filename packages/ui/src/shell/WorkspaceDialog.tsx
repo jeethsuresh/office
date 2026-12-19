@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Modal } from "../shared/Modal";
-import { WorkspaceAPI, type Workspace } from "../shared/api";
+import { isOwned, WorkspaceAPI, type Workspace } from "../shared/api";
 import type { ItemAction } from "./Sidebar";
 export type WorkspaceAction =
   | { kind: "new-document"; parent: string }
@@ -21,6 +21,7 @@ export function WorkspaceDialog({
 }) {
   const editing = action.kind === "document" || action.kind === "folder";
   const document = action.kind === "document" || action.kind === "new-document";
+  const owned = !editing || isOwned(action.item);
   const [name, setName] = useState(editing ? action.item.name : "");
   const [parent, setParent] = useState(
     editing
@@ -43,8 +44,15 @@ export function WorkspaceDialog({
       else if (action.kind === "new-folder")
         await api.createFolder(name, parent);
       else if (action.kind === "document")
-        await api.updateDocument(action.item.id, { name, folderId: parent });
-      else await api.updateFolder(action.item.id, { name, parentId: parent });
+        await api.updateDocument(
+          action.item.id,
+          owned ? { name, folderId: parent } : { name },
+        );
+      else
+        await api.updateFolder(
+          action.item.id,
+          owned ? { name, parentId: parent } : { name },
+        );
       onDone(id);
     } catch (e) {
       setError((e as Error).message);
@@ -96,33 +104,37 @@ export function WorkspaceDialog({
             onChange={(e) => setName(e.target.value)}
           />
         </label>
-        <label className="field-label">
-          {document ? "In folder" : "Parent folder"}
-          <select
-            className="field"
-            aria-label={document ? "In folder" : "Parent folder"}
-            value={parent}
-            onChange={(e) => setParent(e.target.value)}
-          >
-            <option value="">Workspace root</option>
-            {workspace.folders
-              .filter(
-                (f) => action.kind !== "folder" || f.id !== action.item.id,
-              )
-              .map((f) => (
-                <option key={f.id} value={f.id}>
-                  {path(f.id)}
-                </option>
-              ))}
-          </select>
-        </label>
+        {owned && (
+          <label className="field-label">
+            {document ? "In folder" : "Parent folder"}
+            <select
+              className="field"
+              aria-label={document ? "In folder" : "Parent folder"}
+              value={parent}
+              onChange={(e) => setParent(e.target.value)}
+            >
+              {!api.link && <option value="">Home</option>}
+              {workspace.folders
+                .filter(
+                  (f) =>
+                    (editing ? isOwned(f) : f.role !== "viewer") &&
+                    (action.kind !== "folder" || f.id !== action.item.id),
+                )
+                .map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {path(f.id)}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
         {error && (
           <p className="form-error" role="alert">
             {error}
           </p>
         )}
         <div className="modal-actions">
-          {editing && (
+          {editing && owned && (
             <button
               type="button"
               className="text-button danger"

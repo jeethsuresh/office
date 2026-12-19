@@ -19,7 +19,7 @@ const pendingLocalDocuments = new Map<string, Set<Y.Doc>>();
 export class DocumentSession {
   readonly doc = new Y.Doc();
   readonly awareness = new Awareness(this.doc);
-  readonly persistence: IndexeddbPersistence;
+  readonly persistence?: IndexeddbPersistence;
   status: ConnectionStatus = "connecting";
   hydrated = false;
   error = "";
@@ -39,28 +39,37 @@ export class DocumentSession {
     user: User,
     namespace = baseURL,
     observeOnly = false,
+    readonly readOnly = false,
+    readonly link = "",
   ) {
     this.storageKey = `office:${namespace}:${id}`;
-    for (const pending of pendingLocalDocuments.get(this.storageKey) ?? []) Y.applyUpdate(this.doc, Y.encodeStateAsUpdate(pending));
-    this.persistence = new IndexeddbPersistence(this.storageKey, this.doc);
+    if (!readOnly && !link) {
+      for (const pending of pendingLocalDocuments.get(this.storageKey) ?? [])
+        Y.applyUpdate(this.doc, Y.encodeStateAsUpdate(pending));
+      this.persistence = new IndexeddbPersistence(this.storageKey, this.doc);
+    }
     if (observeOnly) this.awareness.setLocalState(null);
     else this.awareness.setLocalStateField("user", user);
     this.doc.on("update", this.onUpdate);
     this.awareness.on("update", this.onAwareness);
     this.awareness.on("change", this.emit);
-    this.persistence.whenSynced
-      .then(async () => {
-        const openedBefore = await this.persistence.get("opened");
-        if (!this.disposed) {
-          this.hydrated = openedBefore === 1 || this.doc.store.clients.size > 0;
-          this.emit();
+    const persistence = this.persistence;
+    if (!persistence) this.connect();
+    else
+      persistence.whenSynced
+        .then(async () => {
+          const openedBefore = await persistence.get("opened");
+          if (!this.disposed) {
+            this.hydrated =
+              openedBefore === 1 || this.doc.store.clients.size > 0;
+            this.emit();
+            this.connect();
+          }
+        })
+        .catch(() => {
+          this.error = "Local storage is unavailable";
           this.connect();
-        }
-      })
-      .catch(() => {
-        this.error = "Local storage is unavailable";
-        this.connect();
-      });
+        });
     window.addEventListener("online", this.onOnline);
     window.addEventListener("beforeunload", this.onUnload);
   }
@@ -86,7 +95,7 @@ export class DocumentSession {
     return true;
   }
   private onUpdate = (update: Uint8Array, origin: unknown) => {
-    if (origin === this) return;
+    if (origin === this || this.readOnly) return;
     if (this.send(UPDATE, update)) {
       this.pending++;
       this.setStatus("saving");
@@ -132,7 +141,10 @@ export class DocumentSession {
       this.socket?.readyState === WebSocket.CONNECTING
     )
       return;
-    if (!navigator.onLine) { this.setStatus("offline"); return; }
+    if (!navigator.onLine) {
+      this.setStatus("offline");
+      return;
+    }
     this.setStatus("connecting");
     this.ready = false;
     this.pending = 0;
@@ -143,7 +155,9 @@ export class DocumentSession {
       this.baseURL,
     );
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-    const socket = new WebSocket(url);
+    const socket = this.link
+      ? new WebSocket(url, "office.link." + this.link)
+      : new WebSocket(url);
     this.socket = socket;
     socket.binaryType = "arraybuffer";
     socket.onmessage = (event) => {
@@ -159,7 +173,7 @@ export class DocumentSession {
         } else if (type === READY) {
           this.ready = true;
           this.hydrated = true;
-          void this.persistence.set("opened", 1).catch(() => {});
+          void this.persistence?.set("opened", 1).catch(() => {});
           this.retries = 0;
           this.error = "";
           const local = Y.encodeStateAsUpdate(this.doc),
@@ -167,7 +181,7 @@ export class DocumentSession {
           const changed =
             local.length !== remote.length ||
             local.some((byte, index) => byte !== remote[index]);
-          if (changed) {
+          if (changed && !this.readOnly) {
             this.send(
               UPDATE,
               Y.encodeStateAsUpdate(
@@ -212,6 +226,12 @@ export class DocumentSession {
       );
       this.hydrated = this.hydrated || this.doc.store.clients.size > 0;
       this.setStatus("offline");
+      if (event.code === 4403) {
+        this.hydrated = false;
+        this.setStatus("error");
+        window.dispatchEvent(new Event("office:access-changed"));
+        return;
+      }
       if (event.code === 4401) {
         window.dispatchEvent(new Event("office:unauthorized"));
         return;
@@ -239,7 +259,9 @@ export class DocumentSession {
     this.awareness.off("update", this.onAwareness);
     this.awareness.off("change", this.emit);
     this.awareness.destroy();
-    void closePersistedDocument(this.doc, this.persistence, this.storageKey);
+    if (this.persistence)
+      void closePersistedDocument(this.doc, this.persistence, this.storageKey);
+    else this.doc.destroy();
     this.remoteState.destroy();
     this.listeners.clear();
   }
@@ -247,9 +269,13 @@ export class DocumentSession {
 
 // IndexedDB records the full initial snapshot before whenSynced resolves. A
 // fast logout must let that snapshot commit before unsubscribing persistence.
-export async function closePersistedDocument(doc: Y.Doc, persistence: { whenSynced: Promise<unknown>; destroy(): Promise<unknown> }, key = "") {
+export async function closePersistedDocument(
+  doc: Y.Doc,
+  persistence: { whenSynced: Promise<unknown>; destroy(): Promise<unknown> },
+  key = "",
+) {
   let pending = pendingLocalDocuments.get(key);
-  if (!pending) pendingLocalDocuments.set(key, pending = new Set());
+  if (!pending) pendingLocalDocuments.set(key, (pending = new Set()));
   pending.add(doc);
   try {
     await persistence.whenSynced;

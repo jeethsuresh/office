@@ -1,231 +1,123 @@
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ChevronRight, House, Users } from "lucide-react";
 import {
-  ArrowUpRight,
-  ChevronRight,
-  FileText,
-  Folder,
-  FolderOpen,
-  FolderPlus,
-  MoreHorizontal,
-  Plus,
-  Search,
-  PanelLeftClose,
-} from "lucide-react";
-import {
-  relativeTime,
+  isOwned,
   type Folder as FolderMeta,
   type Workspace,
   type DocumentMeta,
 } from "../shared/api";
+import { ItemIcon } from "../shared/ItemIcon";
 export type ItemAction =
   | { kind: "document"; item: DocumentMeta }
   | { kind: "folder"; item: FolderMeta };
+
 export function Sidebar({
   workspace,
-  selected,
-  onSelect,
-  onCreateDocument,
-  onCreateFolder,
-  onManage,
-  onClose,
-  onWorkspace,
+  shared,
+  folderID,
+  onFolder,
+  onDocument,
 }: {
   workspace: Workspace;
-  selected: string;
-  onSelect: (id: string) => void;
-  onCreateDocument: (folder: string) => void;
-  onCreateFolder: (parent: string) => void;
-  onManage: (item: ItemAction) => void;
-  onClose: () => void;
-  onWorkspace: () => void;
+  shared: boolean;
+  folderID: string;
+  onFolder: (id: string, shared: boolean) => void;
+  onDocument: (id: string) => void;
 }) {
-  const [search, setSearch] = useState("");
-  const [expanded, setExpanded] = useState<Set<string>>(() => {
-    try {
-      return new Set(
-        JSON.parse(localStorage.getItem("office:expanded") ?? '["studio"]'),
-      );
-    } catch {
-      return new Set(["studio"]);
+  const [expanded, setExpanded] = useState(new Set<string>());
+  useEffect(() => {
+    const ancestors = new Set<string>();
+    let current = folderID;
+    while (current && !ancestors.has(current)) {
+      ancestors.add(current);
+      current = workspace.folders.find((f) => f.id === current)?.parentId ?? "";
     }
-  });
-  function toggle(id: string) {
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
-      localStorage.setItem("office:expanded", JSON.stringify([...next]));
-      return next;
-    });
-  }
-  function docs(folder: string, depth: number) {
-    return workspace.documents
-      .filter((d) => d.folderId === folder)
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((d) => (
-        <div
-          key={d.id}
-          className={`tree-document ${d.id === selected ? "selected" : ""}`}
-          style={{ paddingLeft: 16 + depth * 14 }}
-        >
-          <button
-            className="document-link"
-            onClick={() => onSelect(d.id)}
-            title={d.name}
-          >
-            <FileText size={16} />
-            <span>{d.name}</span>
-          </button>
-          <button
-            className="row-action"
-            aria-label={`Manage ${d.name}`}
-            onClick={() => onManage({ kind: "document", item: d })}
-          >
-            <MoreHorizontal size={16} />
-          </button>
-          <span className="document-time">{relativeTime(d.updatedAt)}</span>
-        </div>
-      ));
-  }
-  function folders(parent: string, depth: number): React.ReactNode {
-    return workspace.folders
-      .filter((f) => f.parentId === parent)
-      .map((f) => (
-        <div key={f.id}>
-          <div className="tree-folder" style={{ paddingLeft: 12 + depth * 14 }}>
-            <button
-              className="folder-link"
-              onClick={() => toggle(f.id)}
-              aria-expanded={expanded.has(f.id)}
-            >
-              <ChevronRight
-                size={13}
-                className={expanded.has(f.id) ? "expanded" : ""}
-              />
-              {expanded.has(f.id) ? (
-                <FolderOpen size={16} />
-              ) : (
-                <Folder size={16} />
-              )}
-              <span>{f.name}</span>
-            </button>
-            <button
-              className="row-action"
-              aria-label={`Add document to ${f.name}`}
-              onClick={() => onCreateDocument(f.id)}
-            >
-              <Plus size={15} />
-            </button>
-            <button
-              className="row-action"
-              aria-label={`Manage folder ${f.name}`}
-              onClick={() => onManage({ kind: "folder", item: f })}
-            >
-              <MoreHorizontal size={16} />
-            </button>
-          </div>
-          {expanded.has(f.id) && (
-            <>
-              {docs(f.id, depth + 1)}
-              {folders(f.id, depth + 1)}
-            </>
-          )}
-        </div>
-      ));
-  }
-  const results = workspace.documents.filter((d) =>
-    d.name.toLowerCase().includes(search.toLowerCase()),
-  );
-  return (
-    <aside className="sidebar">
-      <div className="sidebar-brand">
-        <button
-          className="brand-home"
-          aria-label="Open workspace"
-          onClick={onWorkspace}
-        >
-          <div className="brand-mark">
-            <i />
-            <i />
-            <i />
-          </div>
-          <span>
-            office<span className="brand-dot">.</span>
-          </span>
-        </button>
-        <button
-          className="icon-button close-sidebar"
-          aria-label="Close sidebar"
-          onClick={onClose}
-        >
-          <PanelLeftClose size={17} />
-        </button>
-      </div>
-      <div className="workspace-label">
-        <span className="workspace-avatar">J</span>
-        <div>Your workspace</div>
-        <span className="local-pill">LOCAL</span>
-      </div>
-      <label className="search-box">
-        <Search size={16} />
-        <input
-          aria-label="Search documents"
-          placeholder="Find a document…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <kbd>⌘ K</kbd>
-      </label>
-      <button
-        className="new-document-button"
-        onClick={() => onCreateDocument("")}
-      >
-        <Plus size={17} />
-        New document
-        <ArrowUpRight size={15} />
-      </button>
-      <div className="sidebar-section-title">
-        <span>YOUR DOCUMENTS</span>
-        <button
-          className="icon-button"
-          aria-label="New folder"
-          title="New folder"
-          onClick={() => onCreateFolder("")}
-        >
-          <FolderPlus size={16} />
-        </button>
-      </div>
-      <nav className="document-tree" aria-label="Documents">
-        {search ? (
-          <>
-            {results.map((d) => (
-              <button
-                className={`search-result ${d.id === selected ? "selected" : ""}`}
-                key={d.id}
-                onClick={() => onSelect(d.id)}
+    if (ancestors.size) setExpanded((prev) => new Set([...prev, ...ancestors]));
+  }, [folderID, workspace.id]);
+  function tree(parent: string, received: boolean, depth = 0): ReactNode {
+    const folders = workspace.folders.filter(
+      (f) => f.parentId === parent && isOwned(f) !== received,
+    );
+    const docs = workspace.documents.filter(
+      (d) => d.folderId === parent && isOwned(d) !== received,
+    );
+    return (
+      <>
+        {folders.map((f) => {
+          const open = expanded.has(f.id);
+          const children =
+            workspace.folders.some((child) => child.parentId === f.id) ||
+            workspace.documents.some((child) => child.folderId === f.id);
+          return (
+            <div key={f.id}>
+              <div
+                className="nav-tree-row"
+                style={{ paddingLeft: Math.min(depth, 6) * 13 }}
               >
-                <FileText size={16} />
-                {d.name}
-              </button>
-            ))}
-            {!results.length && (
-              <p className="tree-empty">No documents match.</p>
-            )}
-          </>
-        ) : (
-          <>
-            {folders("", 0)}
-            {docs("", 0)}
-            {!workspace.documents.length && (
-              <p className="tree-empty">No documents</p>
-            )}
-          </>
-        )}
-      </nav>
-      <div className="sidebar-bottom">
-        <div className="sidebar-footer">
-          <span>OFFICE / 0.1</span>
+                {children ? (
+                  <button
+                    className="nav-disclosure"
+                    aria-label={`${open ? "Collapse" : "Expand"} ${f.name}`}
+                    aria-expanded={open}
+                    onClick={() => {
+                      const next = new Set(expanded);
+                      open ? next.delete(f.id) : next.add(f.id);
+                      setExpanded(next);
+                    }}
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                ) : (
+                  <i className="nav-spacer" />
+                )}
+                <button
+                  className="nav-item"
+                  aria-current={folderID === f.id ? "page" : undefined}
+                  title={f.name}
+                  onClick={() => onFolder(f.id, received)}
+                >
+                  <ItemIcon kind="folder" shared={f.shared} />
+                  <span>{f.name}</span>
+                </button>
+              </div>
+              {open && tree(f.id, received, depth + 1)}
+            </div>
+          );
+        })}
+        {docs.map((d) => (
+          <div
+            className="nav-tree-row"
+            key={d.id}
+            style={{ paddingLeft: Math.min(depth, 6) * 13 + 22 }}
+          >
+            <button
+              className="nav-item"
+              onClick={() => onDocument(d.id)}
+              title={d.name}
+            >
+              <ItemIcon kind="document" shared={d.shared} />
+              <span>{d.name}</span>
+            </button>
+          </div>
+        ))}
+      </>
+    );
+  }
+  return (
+    <nav className="home-sidebar" aria-label="Workspace navigation">
+      {[false, true].map((received) => (
+        <div className="home-section" key={String(received)}>
+          <button
+            className="home-tab"
+            aria-current={shared === received && !folderID ? "page" : undefined}
+            onClick={() => onFolder("", received)}
+          >
+            {received ? <Users size={18} /> : <House size={18} />}
+            {received ? "Shared with Me" : "Home"}
+          </button>
+          <div className="home-tree">{tree("", received)}</div>
         </div>
-      </div>
-    </aside>
+      ))}
+    </nav>
   );
 }
