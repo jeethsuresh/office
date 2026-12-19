@@ -29,6 +29,12 @@ const launch = async () => {
     ELECTRON_ENABLE_LOGGING: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.NODE_OPTIONS;
+  if (process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true') {
+    // Xvfb has no desktop session. A private, unbound socket makes D-Bus
+    // fail fast instead of waiting for a desktop portal to start.
+    env.DBUS_SESSION_BUS_ADDRESS = 'unix:path=' + path.join(profile, 'session-bus');
+    env.GTK_USE_PORTAL = '0';
+  }
   // Xvfb provides a display but no hardware GPU. Render the packaged app
   // in software on the Linux smoke runner, including both cold starts.
   const child = spawn(executable, [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1',
@@ -37,7 +43,7 @@ const launch = async () => {
   for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { logs = (logs + data).slice(-16000); });
   let launchError;
   child.once('error', error => { launchError = error; });
-  let browser;
+  let browser, lastProbeError;
   try {
     const deadline = Date.now() + 30000;
     while (Date.now() < deadline) {
@@ -48,13 +54,13 @@ const launch = async () => {
         // BrowserWindow. Attach only after a page target actually exists.
         const response = await fetch(`http://127.0.0.1:${port}/json/list`, {signal: AbortSignal.timeout(1000)});
         if (response.ok && (await response.json()).some(target => target.type === 'page')) {
-          browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, {timeout: Math.max(1, deadline - Date.now())});
+          browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, {timeout: 30000});
           break;
         }
-      } catch {}
+      } catch (error) { lastProbeError = error; }
       await new Promise(resolve => setTimeout(resolve, 250));
     }
-    if (!browser) throw new Error('Native browser did not start: ' + logs);
+    if (!browser) throw new Error('Native browser did not start: ' + logs, {cause: lastProbeError});
     return {
       firstWindow: async () => {
         const context = browser.contexts()[0];
