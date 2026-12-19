@@ -25,8 +25,10 @@ const launch = async () => {
     ELECTRON_ENABLE_LOGGING: '1' };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.NODE_OPTIONS;
+  // Xvfb provides a display but no hardware GPU. Render the packaged app
+  // in software on the Linux smoke runner, including both cold starts.
   const child = spawn(executable, [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1',
-    ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-dev-shm-usage'] : [])], {env, stdio: ['ignore', 'pipe', 'pipe']});
+    ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] : [])], {env, stdio: ['ignore', 'pipe', 'pipe']});
   let logs = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', data => { logs = (logs + data).slice(-16000); });
   let launchError;
@@ -36,8 +38,13 @@ const launch = async () => {
     for (let attempt = 0; attempt < 120; attempt++) {
       if (launchError || child.exitCode !== null || child.signalCode !== null) throw launchError ?? new Error(`Native process exited (${child.exitCode ?? child.signalCode}): ${logs}`);
       try {
-        const response = await fetch(`http://127.0.0.1:${port}/json/version`);
-        if (response.ok) { browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`); break; }
+        // Electron starts its debugging endpoint before the backend and
+        // BrowserWindow. Attach only after a page target actually exists.
+        const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+        if (response.ok && (await response.json()).some(target => target.type === 'page')) {
+          browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+          break;
+        }
       } catch {}
       await new Promise(resolve => setTimeout(resolve, 250));
     }
