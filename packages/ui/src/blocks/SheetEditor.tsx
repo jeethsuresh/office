@@ -166,15 +166,18 @@ export function SheetEditor({
         kind: GridCellKind.Text,
         data: input,
         displayData: String(result?.value ?? input),
-        allowOverlay: true,
+        allowOverlay: !session.readOnly,
         readonly:
-          !!result?.spill && result.spill !== `${session.id}:${blockID}:${id}`,
+          session.readOnly ||
+          (!!result?.spill &&
+            result.spill !== `${session.id}:${blockID}:${id}`),
         themeOverride: result?.error ? { textDark: "#b85c50" } : undefined,
       };
     },
     [block, revision, data, session.id, blockID],
   );
   function write(edits: { location: Item; value: EditableGridCell }[]) {
+    if (session.readOnly) return;
     data.writeCells(
       session.id,
       blockID,
@@ -187,6 +190,7 @@ export function SheetEditor({
     );
   }
   function commit() {
+    if (session.readOnly) return;
     const id = editing.current;
     editing.current = null;
     if (id)
@@ -226,6 +230,7 @@ export function SheetEditor({
         ids.add(cellID(block, column, row)!);
     if (!ids.size && selected.current) ids.add(selected.current);
     undo.current?.stopCapturing();
+    if (session.readOnly) return;
     data.writeCells(
       session.id,
       blockID,
@@ -248,65 +253,69 @@ export function SheetEditor({
         fullscreenLabel="Fullscreen spreadsheet"
         className="sheet-tools"
       >
-        <ToolButton
-          label="Insert row above"
-          onClick={() => axis("rows", "insert")}
-        >
-          <Rows3 size={18} />
-        </ToolButton>
-        <ToolButton
-          label="Insert column before"
-          onClick={() => axis("columns", "insert")}
-        >
-          <Columns3 size={18} />
-        </ToolButton>
-        <span className="tool-divider" />
-        <ToolButton
-          label="Move row up"
-          disabled={position[1] === 0}
-          onClick={() => axis("rows", "move", position[1] - 1)}
-        >
-          <ArrowUp size={17} />
-        </ToolButton>
-        <ToolButton
-          label="Move row down"
-          disabled={position[1] >= rows.length - 1}
-          onClick={() => axis("rows", "move", position[1] + 1)}
-        >
-          <ArrowDown size={17} />
-        </ToolButton>
-        <ToolButton
-          label="Move column left"
-          disabled={position[0] === 0}
-          onClick={() => axis("columns", "move", position[0] - 1)}
-        >
-          <ArrowLeft size={17} />
-        </ToolButton>
-        <ToolButton
-          label="Move column right"
-          disabled={position[0] >= columns.length - 1}
-          onClick={() => axis("columns", "move", position[0] + 1)}
-        >
-          <ArrowRight size={17} />
-        </ToolButton>
-        <ToolButton
-          label="Delete selected row"
-          disabled={rows.length <= 1}
-          onClick={() => axis("rows", "delete")}
-        >
-          <Trash2 size={16} />
-        </ToolButton>
-        <ToolButton
-          label="Delete selected column"
-          disabled={columns.length <= 1}
-          onClick={() => axis("columns", "delete")}
-        >
-          <Columns3 size={16} />
-        </ToolButton>
-        <span className="tool-divider" />
-        <ToolButton label="Clear selected cells" onClick={clearCells}>
-          <Trash2 size={16} />
-        </ToolButton>
+        {!session.readOnly && (
+          <>
+            <ToolButton
+              label="Insert row above"
+              onClick={() => axis("rows", "insert")}
+            >
+              <Rows3 size={18} />
+            </ToolButton>
+            <ToolButton
+              label="Insert column before"
+              onClick={() => axis("columns", "insert")}
+            >
+              <Columns3 size={18} />
+            </ToolButton>
+            <span className="tool-divider" />
+            <ToolButton
+              label="Move row up"
+              disabled={position[1] === 0}
+              onClick={() => axis("rows", "move", position[1] - 1)}
+            >
+              <ArrowUp size={17} />
+            </ToolButton>
+            <ToolButton
+              label="Move row down"
+              disabled={position[1] >= rows.length - 1}
+              onClick={() => axis("rows", "move", position[1] + 1)}
+            >
+              <ArrowDown size={17} />
+            </ToolButton>
+            <ToolButton
+              label="Move column left"
+              disabled={position[0] === 0}
+              onClick={() => axis("columns", "move", position[0] - 1)}
+            >
+              <ArrowLeft size={17} />
+            </ToolButton>
+            <ToolButton
+              label="Move column right"
+              disabled={position[0] >= columns.length - 1}
+              onClick={() => axis("columns", "move", position[0] + 1)}
+            >
+              <ArrowRight size={17} />
+            </ToolButton>
+            <ToolButton
+              label="Delete selected row"
+              disabled={rows.length <= 1}
+              onClick={() => axis("rows", "delete")}
+            >
+              <Trash2 size={16} />
+            </ToolButton>
+            <ToolButton
+              label="Delete selected column"
+              disabled={columns.length <= 1}
+              onClick={() => axis("columns", "delete")}
+            >
+              <Columns3 size={16} />
+            </ToolButton>
+            <span className="tool-divider" />
+            <ToolButton label="Clear selected cells" onClick={clearCells}>
+              <Trash2 size={16} />
+            </ToolButton>
+          </>
+        )}
         <BlockActions
           fullscreen={fullscreen.active}
           undo={{
@@ -350,12 +359,14 @@ export function SheetEditor({
             },
           }}
         />
-        <ToolButton
-          label="Link selected cell"
-          onClick={() => setPicker(!picker)}
-        >
-          <Link2 size={16} />
-        </ToolButton>
+        {!session.readOnly && (
+          <ToolButton
+            label="Link selected cell"
+            onClick={() => setPicker(!picker)}
+          >
+            <Link2 size={16} />
+          </ToolButton>
+        )}
         <CopyReference urn={urn} label="Copy cell reference" />
         {links.length > 0 && (
           <ToolButton
@@ -384,11 +395,12 @@ export function SheetEditor({
           <span className="formula-symbol">ƒx</span>
           <input
             ref={formulaInput}
+            readOnly={session.readOnly}
             aria-label="Cell value or formula"
             value={draft}
             placeholder="Value, =SUM(A1:A10), or /link"
             onFocus={() => {
-              editing.current = selected.current;
+              if (!session.readOnly) editing.current = selected.current;
             }}
             onChange={(event) => {
               setDraft(event.target.value);
@@ -461,86 +473,108 @@ export function SheetEditor({
                 write([...edits]);
                 return true;
               }}
-              onPaste={true}
-              fillHandle={true}
-              onFillPattern={(event) => {
-                event.preventDefault();
-                const source = event.patternSource,
-                  destination = event.fillDestination;
-                const sheet = data.snapshot.sheets.find(
-                  (sheet) =>
-                    sheet.document === session.id && sheet.block === blockID,
-                )!;
-                const edits: {
-                  identifier: string;
-                  input: string;
-                  formula?: Formula | null;
-                }[] = [];
-                for (
-                  let row = destination.y;
-                  row < destination.y + destination.height;
-                  row++
-                )
-                  for (
-                    let column = destination.x;
-                    column < destination.x + destination.width;
-                    column++
-                  ) {
-                    if (
-                      row >= source.y &&
-                      row < source.y + source.height &&
-                      column >= source.x &&
-                      column < source.x + source.width
-                    )
-                      continue;
-                    const sourceColumn =
-                        source.x +
-                        ((((column - source.x) % source.width) + source.width) %
-                          source.width),
-                      sourceRow =
-                        source.y +
-                        ((((row - source.y) % source.height) + source.height) %
-                          source.height);
-                    const id = cellID(block, column, row),
-                      from = cellID(block, sourceColumn, sourceRow);
-                    if (!id || !from) continue;
-                    const cell = sheet.cells[from],
-                      formula = cell?.formula
-                        ? shiftFormula(
-                            cell.formula,
-                            column - sourceColumn,
-                            row - sourceRow,
-                            data.snapshot,
+              onPaste={!session.readOnly}
+              fillHandle={!session.readOnly}
+              onFillPattern={
+                session.readOnly
+                  ? undefined
+                  : (event) => {
+                      event.preventDefault();
+                      const source = event.patternSource,
+                        destination = event.fillDestination;
+                      const sheet = data.snapshot.sheets.find(
+                        (sheet) =>
+                          sheet.document === session.id &&
+                          sheet.block === blockID,
+                      )!;
+                      const edits: {
+                        identifier: string;
+                        input: string;
+                        formula?: Formula | null;
+                      }[] = [];
+                      for (
+                        let row = destination.y;
+                        row < destination.y + destination.height;
+                        row++
+                      )
+                        for (
+                          let column = destination.x;
+                          column < destination.x + destination.width;
+                          column++
+                        ) {
+                          if (
+                            row >= source.y &&
+                            row < source.y + source.height &&
+                            column >= source.x &&
+                            column < source.x + source.width
                           )
-                        : null;
-                    edits.push({
-                      identifier: id,
-                      input: formula
-                        ? formatFormula(formula, data.snapshot)
-                        : (cell?.input ?? ""),
-                      formula,
-                    });
-                  }
-                data.writeCells(session.id, blockID, edits);
-              }}
-              onRowAppended={() => {
-                editSheetAxis(block, "rows", "insert", rows.length);
-              }}
-              onRowMoved={(start, end) => {
-                undo.current?.stopCapturing();
-                editSheetAxis(block, "rows", "move", start, end);
-                undo.current?.stopCapturing();
-              }}
-              onColumnMoved={(start, end) => {
-                undo.current?.stopCapturing();
-                editSheetAxis(block, "columns", "move", start, end);
-                undo.current?.stopCapturing();
-              }}
-              onColumnResize={(column, width) =>
-                block.set("columnWidths", {
-                  ...block.get("columnWidths"),
-                  [column.id!]: width,
-                })
+                            continue;
+                          const sourceColumn =
+                              source.x +
+                              ((((column - source.x) % source.width) +
+                                source.width) %
+                                source.width),
+                            sourceRow =
+                              source.y +
+                              ((((row - source.y) % source.height) +
+                                source.height) %
+                                source.height);
+                          const id = cellID(block, column, row),
+                            from = cellID(block, sourceColumn, sourceRow);
+                          if (!id || !from) continue;
+                          const cell = sheet.cells[from],
+                            formula = cell?.formula
+                              ? shiftFormula(
+                                  cell.formula,
+                                  column - sourceColumn,
+                                  row - sourceRow,
+                                  data.snapshot,
+                                )
+                              : null;
+                          edits.push({
+                            identifier: id,
+                            input: formula
+                              ? formatFormula(formula, data.snapshot)
+                              : (cell?.input ?? ""),
+                            formula,
+                          });
+                        }
+                      data.writeCells(session.id, blockID, edits);
+                    }
+              }
+              onRowAppended={
+                session.readOnly
+                  ? undefined
+                  : () => {
+                      editSheetAxis(block, "rows", "insert", rows.length);
+                    }
+              }
+              onRowMoved={
+                session.readOnly
+                  ? undefined
+                  : (start, end) => {
+                      undo.current?.stopCapturing();
+                      editSheetAxis(block, "rows", "move", start, end);
+                      undo.current?.stopCapturing();
+                    }
+              }
+              onColumnMoved={
+                session.readOnly
+                  ? undefined
+                  : (start, end) => {
+                      undo.current?.stopCapturing();
+                      editSheetAxis(block, "columns", "move", start, end);
+                      undo.current?.stopCapturing();
+                    }
+              }
+              onColumnResize={
+                session.readOnly
+                  ? undefined
+                  : (column, width) =>
+                      block.set("columnWidths", {
+                        ...block.get("columnWidths"),
+                        [column.id!]: width,
+                      })
               }
               theme={{
                 accentColor: "#6d947d",

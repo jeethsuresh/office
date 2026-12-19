@@ -74,12 +74,18 @@ const launch = async () => {
     throw error;
   }
 };
+async function openWelcome(page) {
+  await page.getByRole('heading', { name: 'Home', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Open folder: Studio', exact: true }).click();
+  await page.getByRole('button', { name: 'Open document: Welcome', exact: true }).click();
+}
 let app;
 try {
   app = await launch();
   let page = await app.firstWindow();
   assert.equal(await page.evaluate(() => typeof require), 'undefined', 'renderer has no Node integration');
   if (config.slug === 'office') {
+    await openWelcome(page);
     await page.getByText('All changes saved', { exact: true }).waitFor();
     const note = page.getByLabel('Document text', { exact: true }).first();
     await note.fill('This native workspace survives a Store update.');
@@ -102,6 +108,7 @@ try {
       app = await launch();
       page = await app.firstWindow();
       if (config.slug === 'office') {
+        await openWelcome(page);
         await page.getByText('All changes saved', { exact: true }).waitFor({ timeout: 10000 });
         assert.ok((await page.getByLabel('Document text', { exact: true }).first().innerText()).includes('This native workspace survives a Store update.'));
       } else {

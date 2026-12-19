@@ -16,3 +16,27 @@ export function automaticSignInURL(options: {
       new URLSearchParams(options.location.search).get("auto") === "off") return null;
   return "/auth/gravitas/start?" + new URLSearchParams({ next: appReturnPath(options.location), prompt: "none" });
 }
+
+// Keep the bearer token out of sign-in URLs and HTTP logs. Only a random
+// return key crosses the redirect. It resolves in the originating tab.
+export function linkReturnPath(hash: string, storage: Storage) {
+  const params = new URLSearchParams(hash.slice(1));
+  const token = params.get("link");
+  if (!token || !/^[a-f0-9]{48}$/.test(token)) return "/";
+  const key = crypto.randomUUID();
+  storage.setItem("office:link:" + key, token);
+  params.delete("link");
+  params.set("resume", key);
+  return "/#" + params;
+}
+
+export function restoreLink(hash: string, storage: Storage) {
+  const params = new URLSearchParams(hash.slice(1));
+  const key = params.get("resume");
+  if (!key) return hash;
+  const token = storage.getItem("office:link:" + key);
+  storage.removeItem("office:link:" + key);
+  params.delete("resume");
+  if (token) params.set("link", token);
+  return "#" + params;
+}

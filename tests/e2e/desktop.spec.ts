@@ -30,6 +30,8 @@ test("Electron runs the spreadsheet worker and opens heading/cell links within t
   });
   try {
     const page = await app.firstWindow();
+    await page.getByRole("button", {name:"Open folder: Studio",exact:true}).click();
+    await page.getByRole("button", {name:"Open document: Welcome",exact:true}).click();
     await expect(page.getByText("All changes saved")).toBeVisible();
     await newBlock(page, "Doc", "Native links");
     await page
@@ -146,6 +148,8 @@ test("Electron launches its bundled Go/UI and quits its owned backend", async ()
   let url = "";
   try {
     const page = await app.firstWindow();
+    await page.getByRole("button", {name:"Open folder: Studio",exact:true}).click();
+    await page.getByRole("button", {name:"Open document: Welcome",exact:true}).click();
     await expect(page.getByText("All changes saved")).toBeVisible();
     await expect(
       page.getByLabel("Document text", { exact: true }),
@@ -279,7 +283,7 @@ test("Electron launches its bundled Go/UI and quits its owned backend", async ()
     await page
       .getByRole("button", { name: "Open workspace", exact: true })
       .click();
-    await expect(page.locator(".sidebar")).toHaveCount(0);
+    await expect(page.locator(".home-sidebar")).toBeVisible();
     const browser = page.getByRole("region", {
       name: "Workspace browser",
       exact: true,
@@ -500,7 +504,7 @@ test("rich text, canvas, and slide content survive a Go server restart", async (
   const context = await browser.newContext();
   const page = await context.newPage();
   try {
-    await page.goto(server.url);
+    await page.goto(server.url+"/#document=welcome");
     await expect(page.getByText("All changes saved")).toBeVisible();
     await page
       .getByLabel("Document text", { exact: true })
@@ -577,6 +581,8 @@ test("Electron retains unsent offline content and its origin across relaunches",
   let app = await launch();
   try {
     const page = await app.firstWindow();
+    await page.getByRole("button", {name:"Open folder: Studio",exact:true}).click();
+    await page.getByRole("button", {name:"Open document: Welcome",exact:true}).click();
     await expect(page.getByText("All changes saved")).toBeVisible();
     const origin = new URL(page.url()).origin;
     const network = await partitionableSession(page);
@@ -633,6 +639,8 @@ test("Electron retains unsent offline content and its origin across relaunches",
       .toBe(false);
     app = await launch();
     const restored = await app.firstWindow();
+    await restored.getByRole("button", {name:"Open folder: Studio",exact:true}).click();
+    await restored.getByRole("button", {name:"Open document: Welcome",exact:true}).click();
     expect(new URL(restored.url()).origin).toBe(origin);
     await expect(restored.getByText("All changes saved")).toBeVisible();
     await expect(

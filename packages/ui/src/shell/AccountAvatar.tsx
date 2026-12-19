@@ -1,6 +1,10 @@
 import { useState } from "react";
 
-export type AccountProfile = { name?: string | null; picture?: string | null };
+export type AccountProfile = {
+  user_id?: string;
+  name?: string | null;
+  picture?: string | null;
+};
 export function accountInitials(name?: string | null) {
   const words = name?.trim().split(/\s+/u).filter(Boolean) ?? [];
   return words.length

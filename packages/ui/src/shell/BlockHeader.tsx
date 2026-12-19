@@ -21,6 +21,7 @@ const icons = { doc: FileText, canvas: PenTool, slides: Layout, sheet: Table2 };
 export function BlockHeader({
   block,
   documentID,
+  readOnly,
   index,
   count,
   active,
@@ -31,6 +32,7 @@ export function BlockHeader({
 }: {
   block: SharedRecord;
   documentID: string;
+  readOnly?: boolean;
   index: number;
   count: number;
   active: boolean;
@@ -62,7 +64,7 @@ export function BlockHeader({
       >
         <Icon size={15} />
       </span>
-      <span className="sr-only">
+      <span className="block-sequence sr-only">
         {String(index + 1).padStart(2, "0")} <i>/</i>{" "}
         {String(count).padStart(2, "0")}
       </span>
@@ -206,6 +208,7 @@ export function BlockHeader({
           {identity}
           <input
             className="block-title"
+            readOnly={readOnly}
             aria-label={`${BLOCK_META[kind]?.name} block title`}
             value={block.get("title") ?? ""}
             onChange={(event) => block.set("title", event.target.value)}

@@ -39,7 +39,15 @@ bun run start:web
 
 The standalone web server uses `.office-data/`; desktop uses its own application-data directory. Set `OFFICE_DATA` to choose a different data directory. A new workspace contains a server-initialized welcome document with all three block types. Newly created documents start empty.
 
-## Another browser or device
+## Hosted sharing
+
+At [Office](https://work.gravitas.cool), each Gravitas account opens in its own private **Home**. Use the sidebar or the compact tabs to switch to **Shared with Me**. It lists invitations and public links opened while signed in. Signed-out visitors can sign in from a public link to save it. A shared folder also appears as a navigable tree, and its accessible documents are individually searchable. The people badge marks shared items.
+
+Choose **Share** on a document or folder. Invite a Gravitas username as a viewer or editor, or change link access from restricted to anyone with the link. Viewers can read and navigate. Editors can change content, rename items when signed in, and create items inside editable folders. New items in a shared folder belong to its owner. Only the owner can move, delete, or change sharing settings.
+
+The nearest rule for a participant overrides their inherited access, including **No access**. Use **Inherit** to restore the folder rule. Link permissions follow a separate inheritance chain. A public link works without authentication, so restrict it to prevent anonymous access. Turning a link off revokes its URL and saved visits. Moving a folder updates inherited access throughout its subtree.
+
+## Another browser or device on a local server
 
 Share copies the current document URL. Open it in another browser on the same server to edit together. Each participant can choose a name in Share.
 
@@ -51,7 +59,7 @@ OFFICE_LISTEN=0.0.0.0:4317 bun run start:web
 
 Open `http://YOUR_COMPUTERS_LAN_IP:4317` on both devices. Use the same server origin; a copied loopback URL is local to the device that opens it. Mobile browsers get the compact profile automatically, including a two-row header with the focused editor’s tools, horizontal slides, and the right-side minimap. The Office logo opens the workspace browser. Browser content is cached in IndexedDB and reconnects automatically; folder operations require the server.
 
-This initial shared-server mode has no accounts or access controls. It is intended for local use and trusted-network collaboration. Internet hosting/authentication and native mobile packages are outside this release.
+The desktop and standalone local server run without accounts and are intended for trusted devices. Hosted mode requires Gravitas authentication for personal workspaces.
 
 ## Build a desktop bundle
 
@@ -67,7 +75,7 @@ Output is under `apps/desktop/release/`. The app includes the compiled Go execut
 Office now includes **Sheet** blocks and persistent cross-document references. See [spreadsheet and reference APIs](docs/spreadsheets-and-references.md) for the model, formula semantics, and supported boundaries.
 
 - Organize documents in nested, collapsible folders. Create, rename, move, search, and delete documents and folders. Nonempty folders must be emptied before deletion.
-- Click the **Office** logo to browse the workspace. The sidebar automatically hides while browsing and resumes its document preference when a document opens. Open folders/documents, use breadcrumbs or browser history to move around, and switch between a list and icons. Sort by name, type, or updated time in either direction; view and sort preferences persist. Item menus rename, move, or delete; new items start in the current folder. Cmd/Ctrl+K focuses folder search here.
+- Click the **Office** logo to browse the workspace. The folder sidebar appears while browsing and gives way to the editor when a document opens. Open folders/documents, use breadcrumbs or browser history to move around, and switch between a list and icons. Sort by name, type, or updated time in either direction; view and sort preferences persist. Item menus rename, move, or delete; new items start in the current folder. Cmd/Ctrl+K focuses folder search here.
 - Add a **Doc**, **Canvas**, **Slides**, or **Sheet** block from the minimap: choose before/after the selected block or either end of the document. Delete the selected block or undo from the same map controls. Beginning/end add buttons sit close to the editor with a 4px gap, giving document content the remaining space.
 - Use the right-hand map or neighboring header bars to navigate between blocks: blue notes, red canvases, yellow slides, green sheets. Above the active editor, a clipped strip shows the previous block's bottom with its header at that edge; below it, another shows the next block's header and beginning. Click a neighboring header to navigate; its icon, title, sequence, and arrow identify the destination, and hover reveals the full title. Previous/next controls also appear in the active header, moving into its overflow menu on narrow blocks. Navigation moves smoothly between the mounted editors and respects reduced motion. Each minimap block occupies one section, with slide markers contained inside their deck. Decks with more than five slides show the current slide centered between two earlier and two later slots. Hover the top/bottom arrows or scroll within the deck to browse other slides; leaving it returns to the current slide. Touch scrolling, arrow taps, and keyboard navigation also work. Vertical scrolling stays inside the active editor. The map fills its available height, and hover/focus reveals complete block and slide titles.
 - On wider screens, the map expands to show lightweight previews of headings/text lines, canvas shapes, and slide content. These previews update as collaborators edit. The expanded fullscreen map shows the same structure.

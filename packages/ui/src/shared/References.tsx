@@ -23,6 +23,7 @@ import {
   resolveTarget,
   type Target,
 } from "@office/model";
+import { ItemIcon } from "./ItemIcon";
 import { useOfficeData, useOfficeRevision } from "./OfficeData";
 export type SlashCommand = {
   id: string;
@@ -106,7 +107,15 @@ export function ReferenceChip({
         disabled={!target}
         onClick={() => void data.open(urn)}
       >
-        <Icon size={13} />
+        {target?.kind === "document" ? (
+          <ItemIcon
+            size={13}
+            kind="document"
+            shared={data.isShared(target.document)}
+          />
+        ) : (
+          <Icon size={13} />
+        )}
         <span>
           {target
             ? referenceText(target)
@@ -273,7 +282,15 @@ export function ReferencePicker({
               onMouseEnter={() => setSelected(index)}
               onClick={() => onSelect(target.urn)}
             >
-              <Icon size={15} />
+              {target.kind === "document" ? (
+                <ItemIcon
+                  size={15}
+                  kind="document"
+                  shared={data.isShared(target.document)}
+                />
+              ) : (
+                <Icon size={15} />
+              )}
               <span>
                 <strong>{referenceText(target)}</strong>
               </span>

@@ -39,6 +39,15 @@ func main() {
 		if e != nil {
 			log.Fatal(e)
 		}
+		if legacy := os.Getenv("OFFICE_LEGACY_OWNER"); legacy != "" {
+			_, handle, err := svc.Federation.ResolveLogin(legacy, false)
+			if err != nil || handle == "" {
+				log.Fatal("invalid OFFICE_LEGACY_OWNER")
+			}
+			if err := s.AssignLegacy(handle); err != nil {
+				log.Fatal(err)
+			}
+		}
 	}
 	publisher, e := push.Open(filepath.Join(*data, "office-push.json"))
 	if e != nil {

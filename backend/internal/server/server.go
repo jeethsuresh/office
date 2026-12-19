@@ -44,10 +44,12 @@ type room struct {
 	refs    int
 }
 type client struct {
-	conn *websocket.Conn
-	send chan []byte
-	done chan struct{}
-	once sync.Once
+	actor store.Principal
+	role  store.Role
+	conn  *websocket.Conn
+	send  chan []byte
+	done  chan struct{}
+	once  sync.Once
 }
 
 func (c *client) close() { c.once.Do(func() { close(c.done); _ = c.conn.Close() }) }
@@ -111,7 +113,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("GET /api/readyz", sessionReady)
 	mux.HandleFunc("GET /api/session-readyz", sessionReady)
-	mux.HandleFunc("GET /api/workspace", func(w http.ResponseWriter, r *http.Request) { respond(w, 200, s.Store.List()) })
+	s.sharingRoutes(mux)
 	mux.HandleFunc("POST /api/folders", s.addFolder)
 	mux.HandleFunc("PATCH /api/folders/{id}", s.updateFolder)
 	mux.HandleFunc("DELETE /api/folders/{id}", s.deleteFolder)
@@ -152,6 +154,9 @@ func fail(w http.ResponseWriter, code int, err error) {
 func result(w http.ResponseWriter, v any, err error) {
 	if err != nil {
 		code := 400
+		if errors.Is(err, store.ErrForbidden) || errors.Is(err, store.ErrLink) {
+			code = 403
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			code = 404
 		}
@@ -206,7 +211,14 @@ func (s *Server) notifyActivity(r *http.Request, document string) {
 	if document != "" {
 		target += "#document=" + url.QueryEscape(document)
 	}
-	if err := s.Push.Notify(document, owner, nil, push.Notification{Title: "Office collaborator updates", Body: "A round of changes is ready in your shared workspace.", URL: target, Tag: "office-collaboration"}); err != nil {
+	var recipients map[string]bool
+	if s.Federation != nil {
+		if document == "" {
+			return
+		}
+		recipients = s.Store.Recipients(document)
+	}
+	if err := s.Push.Notify(document, owner, recipients, push.Notification{Title: "Office collaborator updates", Body: "A round of changes is ready in your shared workspace.", URL: target, Tag: "office-collaboration"}); err != nil {
 		log.Printf("push outbox could not be saved")
 	}
 }
@@ -219,7 +231,7 @@ func (s *Server) addFolder(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("name is required"))
 		return
 	}
-	v, e := s.Store.AddFolder(*m.Name, str(m.ParentID))
+	v, e := s.Store.AddFolderAs(principal(r), *m.Name, str(m.ParentID))
 	if e == nil {
 		s.notifyActivity(r, "")
 	}
@@ -234,7 +246,7 @@ func (s *Server) addDocument(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, errors.New("name is required"))
 		return
 	}
-	v, e := s.Store.AddDocument(*m.Name, str(m.FolderID))
+	v, e := s.Store.AddDocumentAs(principal(r), *m.Name, str(m.FolderID))
 	if e == nil {
 		s.notifyActivity(r, v.ID)
 	}
@@ -245,8 +257,11 @@ func (s *Server) updateFolder(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v, e := s.Store.UpdateFolder(r.PathValue("id"), m.Name, m.ParentID)
+	v, e := s.Store.UpdateFolderAs(principal(r), r.PathValue("id"), m.Name, m.ParentID)
 	if e == nil {
+		if m.ParentID != nil {
+			s.refreshAccess()
+		}
 		s.notifyActivity(r, "")
 	}
 	result(w, v, e)
@@ -256,14 +271,17 @@ func (s *Server) updateDocument(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	v, e := s.Store.UpdateDocument(r.PathValue("id"), m.Name, m.FolderID)
+	v, e := s.Store.UpdateDocumentAs(principal(r), r.PathValue("id"), m.Name, m.FolderID)
 	if e == nil {
+		if m.FolderID != nil {
+			s.refreshAccess()
+		}
 		s.notifyActivity(r, v.ID)
 	}
 	result(w, v, e)
 }
 func (s *Server) deleteFolder(w http.ResponseWriter, r *http.Request) {
-	e := s.Store.DeleteFolder(r.PathValue("id"))
+	e := s.Store.DeleteFolderAs(principal(r), r.PathValue("id"))
 	if e == nil {
 		s.notifyActivity(r, "")
 	}
@@ -278,7 +296,7 @@ func (s *Server) deleteDocument(w http.ResponseWriter, r *http.Request) {
 		room.mu.Lock()
 		defer room.mu.Unlock()
 	}
-	e := s.Store.DeleteDocument(id)
+	e := s.Store.DeleteDocumentAs(principal(r), id)
 	if e == nil {
 		s.notifyActivity(r, "")
 	}
@@ -344,6 +362,11 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, store.ErrNotFound)
 		return
 	}
+	actor := principal(r)
+	if !actor.Local && s.Store.Role(actor, id) == store.None {
+		fail(w, 403, store.ErrForbidden)
+		return
+	}
 	room, e := s.getRoom(id)
 	if e != nil {
 		result(w, nil, e)
@@ -358,16 +381,19 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	up := websocket.Upgrader{CheckOrigin: s.originOK}
+	if actor.Link != "" {
+		up.Subprotocols = []string{linkProtocol + actor.Link}
+	}
 	conn, e := up.Upgrade(w, r, nil)
 	if e != nil {
 		return
 	}
-	c := &client{conn: conn, send: make(chan []byte, 256), done: make(chan struct{})}
+	c := &client{actor: actor, conn: conn, send: make(chan []byte, 256), done: make(chan struct{})}
 	if deadline, ok := r.Context().Deadline(); ok {
 		timer := time.AfterFunc(time.Until(deadline), func() { c.closeForSession(gravitas.ErrLoginRequired) })
 		defer timer.Stop()
 	}
-	if s.Federation != nil {
+	if s.Federation != nil && actor.Link == "" {
 		go func() {
 			ticker := time.NewTicker(s.authRecheckInterval)
 			defer ticker.Stop()
@@ -407,6 +433,12 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 	}()
 	// Replay and registration share the room lock; live updates cannot overtake hydration.
 	room.mu.Lock()
+	c.role = s.Store.Role(actor, id)
+	if c.role == store.None {
+		room.mu.Unlock()
+		c.closeForAccess()
+		return
+	}
 	for _, u := range room.updates {
 		if !c.enqueueReplay(append([]byte{Update}, u...)) {
 			break
@@ -448,8 +480,13 @@ func (s *Server) websocket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		room.mu.Lock()
+		if !room.clients[c] || (c.role == store.Viewer && b[0] == Update) || s.Store.Role(actor, id) != c.role {
+			room.mu.Unlock()
+			c.closeForAccess()
+			return
+		}
 		if b[0] == Update {
-			if e = s.Store.Append(id, b[1:]); e != nil {
+			if e = s.Store.AppendAs(principal(r), id, b[1:]); e != nil {
 				log.Printf("persist %s: %v", id, e)
 				room.mu.Unlock()
 				c.close()

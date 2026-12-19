@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
   Check,
@@ -10,7 +10,12 @@ import {
   X,
 } from "lucide-react";
 import { DocumentSession, type User } from "@office/collaboration";
-import { WorkspaceAPI, type Workspace, type DocumentMeta } from "./shared/api";
+import {
+  isOwned,
+  WorkspaceAPI,
+  type Workspace,
+  type DocumentMeta,
+} from "./shared/api";
 import { useMedia, useSession } from "./shared/hooks";
 import { Modal } from "./shared/Modal";
 import {
@@ -19,18 +24,26 @@ import {
 } from "./shared/WorkspaceTools";
 import { DocumentView } from "./shell/DocumentView";
 import { WorkspaceDialog, type WorkspaceAction } from "./shell/WorkspaceDialog";
+import { ShareDialog } from "./shell/ShareDialog";
+import type { ItemAction } from "./shell/Sidebar";
 import { WorkspaceBrowser } from "./shell/WorkspaceBrowser";
 import { Presence } from "./shell/Presence";
 import { AccountAvatar, type AccountProfile } from "./shell/AccountAvatar";
 import { OfficeDataProvider } from "./shared/OfficeData";
 const empty: Workspace = { id: "", folders: [], documents: [] };
 type Route =
-  { view: "workspace"; folder: string } | { view: "document"; id: string };
+  | { view: "workspace"; folder: string; shared: boolean }
+  | { view: "document"; id: string };
 function readRoute(): Route {
   const params = new URLSearchParams(location.hash.slice(1));
-  return params.get("view") === "workspace"
-    ? { view: "workspace", folder: params.get("folder") ?? "" }
-    : { view: "document", id: params.get("document") ?? "" };
+  const id = params.get("document");
+  return id && params.get("view") !== "workspace"
+    ? { view: "document", id }
+    : {
+        view: "workspace",
+        folder: params.get("folder") ?? "",
+        shared: params.get("section") === "shared",
+      };
 }
 function currentUser(): User {
   try {
@@ -54,7 +67,7 @@ function SessionHeader({
   onShare,
 }: {
   session: DocumentSession;
-  onShare: () => void;
+  onShare?: () => void;
 }) {
   const { status } = useSession(session);
   return (
@@ -65,27 +78,34 @@ function SessionHeader({
       >
         <i />
         {status === "synced"
-          ? "All changes saved"
+          ? session.readOnly
+            ? "Connected"
+            : "All changes saved"
           : status === "saving"
             ? "Saving…"
             : status === "connecting"
               ? "Connecting…"
               : status === "offline"
-                ? "Saved on this device"
+                ? session.persistence
+                  ? "Saved on this device"
+                  : "Offline"
                 : "Sync needs attention"}
       </span>
       <Presence session={session} />
-      <button className="share-button" onClick={onShare}>
-        <Users size={15} />
-        <span>Share</span>
-        <ArrowUpRight size={14} />
-      </button>
+      {onShare && (
+        <button aria-label="Share" className="share-button" onClick={onShare}>
+          <Users size={15} />
+          <span>Share</span>
+          <ArrowUpRight size={14} />
+        </button>
+      )}
     </>
   );
 }
 function ConnectedDocument({
   id,
   workspaceID,
+  readOnly,
   api,
   user,
   onSession,
@@ -93,6 +113,7 @@ function ConnectedDocument({
 }: {
   id: string;
   workspaceID: string;
+  readOnly: boolean;
   api: WorkspaceAPI;
   user: User;
   onSession: (session: DocumentSession | null) => void;
@@ -100,7 +121,15 @@ function ConnectedDocument({
 }) {
   const [session] = useState(
     () =>
-      new DocumentSession(id, api.baseURL, user, workspaceID || api.baseURL),
+      new DocumentSession(
+        id,
+        api.baseURL,
+        user,
+        workspaceID || api.baseURL,
+        false,
+        readOnly,
+        api.link,
+      ),
   );
   useEffect(() => {
     onSession(session);
@@ -122,7 +151,11 @@ function ConnectedDocument({
     </OfficeDataProvider>
   );
 }
-export function App(props: { storageNamespace?: string; account?: AccountProfile }) {
+export function App(props: {
+  storageNamespace?: string;
+  account?: AccountProfile;
+  publicLink?: string;
+}) {
   return (
     <WorkspaceToolsProvider>
       <OfficeApp {...props} />
@@ -131,19 +164,30 @@ export function App(props: { storageNamespace?: string; account?: AccountProfile
 }
 function OfficeApp({
   storageNamespace = "local",
+  publicLink = "",
   account,
 }: {
   storageNamespace?: string;
+  publicLink?: string;
   account?: AccountProfile;
 }) {
-  const api = useMemo(() => new WorkspaceAPI(), []);
+  const api = useMemo(
+    () =>
+      new WorkspaceAPI(
+        location.origin,
+        publicLink,
+        account ? storageNamespace : "",
+      ),
+    [publicLink, storageNamespace, !!account],
+  );
   const workspaceKey =
     storageNamespace === "local"
       ? `office:workspace:${api.baseURL}`
-      : `office:workspace:${storageNamespace}:${api.baseURL}`;
+      : `office:private-workspace:${storageNamespace}:${api.baseURL}`;
   const mobile = useMedia("(max-width: 760px)");
   const [workspace, setWorkspace] = useState<Workspace>(() => {
     try {
+      if (publicLink) return empty;
       return JSON.parse(localStorage.getItem(workspaceKey) ?? "null") ?? empty;
     } catch {
       return empty;
@@ -155,16 +199,59 @@ function OfficeApp({
   const [error, setError] = useState("");
   const [storageError, setStorageError] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const [user, setUser] = useState(currentUser);
-  const [share, setShare] = useState(false);
+  const [user, setUser] = useState(() => {
+    const base = currentUser();
+    if (publicLink)
+      return {
+        ...base,
+        name: "Guest " + Math.floor(Math.random() * 900 + 100),
+      };
+    if (account)
+      return {
+        ...base,
+        name: account.name || account.user_id || "Participant",
+      };
+    return base;
+  });
+  const [share, setShare] = useState<ItemAction | null>(null);
+  const requestID = useRef(0);
+  const [unavailable, setUnavailable] = useState("");
+  const [linkError, setLinkError] = useState("");
   const [copied, setCopied] = useState(false);
   const [session, setSession] = useState<DocumentSession | null>(null);
   const refresh = useCallback(async () => {
+    const seq = ++requestID.current;
     try {
+      const params = new URLSearchParams(location.hash.slice(1));
+      const token = params.get("link");
+      if (account && token) {
+        try {
+          await api.visit(token);
+        } catch (e) {
+          if (seq === requestID.current) setLinkError((e as Error).message);
+        }
+        if (seq !== requestID.current) return null;
+        params.delete("link");
+        history.replaceState(null, "", "#" + params.toString());
+      }
       const data = await api.list();
+      if (seq !== requestID.current) return null;
+      setUnavailable("");
       setWorkspace(data);
       try {
-        localStorage.setItem(workspaceKey, JSON.stringify(data));
+        if (!publicLink)
+          localStorage.setItem(
+            workspaceKey,
+            JSON.stringify(
+              account
+                ? {
+                    ...data,
+                    documents: data.documents.filter(isOwned),
+                    folders: data.folders.filter(isOwned),
+                  }
+                : data,
+            ),
+          );
       } catch {
         setStorageError(
           "Device storage is unavailable or full. This workspace list may not be available offline.",
@@ -172,54 +259,36 @@ function OfficeApp({
       }
       setError("");
       setLoaded(true);
-      const requested = readRoute();
-      if (
-        requested.view === "document" &&
-        requested.id &&
-        !data.documents.some((d) => d.id === requested.id)
-      ) {
-        const next = data.documents[0]?.id ?? "";
-        setRoute({ view: "document", id: next });
-        history.replaceState(
-          null,
-          "",
-          next ? `#document=${next}` : location.pathname,
-        );
-      }
       return data;
     } catch (e) {
-      setError((e as Error).message);
+      if (seq !== requestID.current) return null;
+      if (publicLink) {
+        setWorkspace(empty);
+        setUnavailable((e as Error).message);
+      } else setError((e as Error).message);
       setLoaded(true);
       return null;
     }
-  }, [api]);
+  }, [api, !!account, workspaceKey, publicLink]);
   useEffect(() => {
     void refresh();
     const interval = setInterval(() => void refresh(), 5000);
-    return () => clearInterval(interval);
+    const accessChanged = () => {
+      setAction(null);
+      setShare(null);
+      void refresh();
+    };
+    window.addEventListener("office:access-changed", accessChanged);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("office:access-changed", accessChanged);
+    };
   }, [refresh]);
   useEffect(() => {
-    if (!loaded || route.view !== "document") return;
-    if (!selected && workspace.documents.length) {
-      const next = workspace.documents[0].id;
-      setRoute({ view: "document", id: next });
-      history.replaceState(null, "", `#document=${next}`);
-    } else if (!workspace.documents.length && selected)
-      setRoute({ view: "document", id: "" });
-  }, [workspace.documents, loaded, selected, route.view]);
-  useEffect(() => {
-    if (
-      loaded &&
-      route.view === "workspace" &&
-      route.folder &&
-      !workspace.folders.some((folder) => folder.id === route.folder)
-    ) {
-      setRoute({ view: "workspace", folder: "" });
-      history.replaceState(null, "", "#view=workspace");
-    }
-  }, [route, loaded, workspace.folders]);
-  useEffect(() => {
     const hash = () => {
+      setShare(null);
+      setAction(null);
+      setLinkError("");
       setRoute(readRoute());
       void refresh();
     };
@@ -235,7 +304,7 @@ function OfficeApp({
           browserSearch.focus();
           return;
         }
-        location.hash = "view=workspace";
+        browse("", !!publicLink);
         setTimeout(
           () =>
             globalThis.document
@@ -252,19 +321,29 @@ function OfficeApp({
       window.removeEventListener("hashchange", hash);
       window.removeEventListener("keydown", key);
     };
-  }, []);
+  }, [refresh]);
+  const linkSuffix = publicLink ? "&link=" + publicLink : "";
   function select(id: string) {
     setRoute({ view: "document", id });
-    location.hash = `document=${id}`;
+    location.hash = `document=${id}${linkSuffix}`;
   }
-  function browse(folder = "") {
-    setRoute({ view: "workspace", folder });
-    location.hash = `view=workspace${folder ? `&folder=${encodeURIComponent(folder)}` : ""}`;
+  function browse(folder = "", shared = !!publicLink) {
+    setRoute({ view: "workspace", folder, shared });
+    location.hash = `view=workspace${shared ? "&section=shared" : ""}${folder ? `&folder=${encodeURIComponent(folder)}` : ""}${linkSuffix}`;
   }
   const document = workspace.documents.find((d) => d.id === selected);
   const folder = document
     ? workspace.folders.find((f) => f.id === document.folderId)
     : null;
+  const currentFolder =
+    route.view === "workspace"
+      ? workspace.folders.find((f) => f.id === route.folder)
+      : folder;
+  const shared = document
+    ? !isOwned(document)
+    : currentFolder
+      ? !isOwned(currentFolder)
+      : !!publicLink || (route.view === "workspace" && route.shared);
   function saveUser(name: string) {
     const next = { ...user, name };
     setUser(next);
@@ -292,34 +371,47 @@ function OfficeApp({
               office<span className="brand-dot">.</span>
             </span>
           </button>
-          <div className="breadcrumb">
-            <button
-              className="workspace-home-link"
-              onClick={() => browse(folder?.id ?? "")}
-            >
-              {folder?.name ?? "Workspace"}
-            </button>
-            {route.view === "document" && (
-              <>
-                <ChevronRight size={13} />
-                <button
-                  className="document-name"
-                  onClick={() =>
-                    document && setAction({ kind: "document", item: document })
-                  }
-                >
-                  {document?.name ?? "Document"}
-                </button>
-              </>
-            )}
-          </div>
+          {route.view === "document" && (
+            <div className="breadcrumb">
+              <button
+                className="workspace-home-link"
+                onClick={() => browse(folder?.id ?? "", shared)}
+              >
+                {folder?.name ?? (shared ? "Shared with Me" : "Home")}
+              </button>
+              <ChevronRight size={13} />
+              <button
+                className="document-name"
+                disabled={
+                  !document || document.role === "viewer" || !!publicLink
+                }
+                onClick={() =>
+                  document && setAction({ kind: "document", item: document })
+                }
+              >
+                {document?.name ?? "Document"}
+              </button>
+            </div>
+          )}
           <WorkspaceToolsSlot />
           <div className="topbar-right">
             {document && session && (
-              <SessionHeader session={session} onShare={() => setShare(true)} />
+              <>
+                {session.readOnly && (
+                  <span className="viewer-label">View only</span>
+                )}
+                <SessionHeader
+                  session={session}
+                  onShare={
+                    publicLink
+                      ? undefined
+                      : () => setShare({ kind: "document", item: document })
+                  }
+                />
+              </>
             )}
             {account && <AccountAvatar account={account} />}
-            {route.view === "document" && (
+            {document && document.role !== "viewer" && !publicLink && (
               <button
                 className="icon-button"
                 aria-label="Document options"
@@ -333,6 +425,11 @@ function OfficeApp({
             )}
           </div>
         </header>
+        {linkError && (
+          <div className="connection-banner" role="alert">
+            {linkError}
+          </div>
+        )}
         {storageError && (
           <div className="connection-banner" role="status">
             {storageError}
@@ -342,22 +439,38 @@ function OfficeApp({
           <div className="connection-banner" role="status">
             <WifiOff size={15} />
             {workspace.documents.length
-              ? "Server unavailable. Existing content remains editable on this device."
+              ? "Server unavailable. Reconnect to check access and sync changes."
               : error}
             <button onClick={() => void refresh()}>Retry</button>
           </div>
         )}
-        {route.view === "workspace" ? (
+        {unavailable ||
+        (route.view === "workspace" && route.folder && !currentFolder) ? (
+          <div className="workspace-empty">
+            <h1>
+              {!loaded ? "Loading…" : unavailable || "Folder unavailable"}
+            </h1>
+            {loaded && !publicLink && (
+              <button className="primary-button" onClick={() => browse()}>
+                Go Home
+              </button>
+            )}
+          </div>
+        ) : route.view === "workspace" ? (
           <WorkspaceBrowser
             workspace={workspace}
             folderID={route.folder}
+            shared={shared}
+            guest={!!publicLink}
+            onShare={account ? setShare : undefined}
             onFolder={browse}
             onDocument={select}
             onAction={setAction}
           />
         ) : document ? (
           <ConnectedDocument
-            key={`${api.baseURL}:${document.id}`}
+            key={`${workspace.id}:${document.id}:${document.role}`}
+            readOnly={document.role === "viewer"}
             id={document.id}
             workspaceID={workspace.id}
             api={api}
@@ -367,13 +480,10 @@ function OfficeApp({
           />
         ) : (
           <div className="workspace-empty">
-            <h1>{loaded ? "Document not found" : "Loading workspace…"}</h1>
-            {loaded && (
-              <button
-                className="primary-button"
-                onClick={() => setAction({ kind: "new-document", parent: "" })}
-              >
-                Create a document
+            <h1>{loaded ? "Document unavailable" : "Loading workspace…"}</h1>
+            {loaded && !publicLink && (
+              <button className="primary-button" onClick={() => browse()}>
+                Go Home
               </button>
             )}
           </div>
@@ -393,8 +503,16 @@ function OfficeApp({
           }}
         />
       )}
-      {share && (
-        <Modal title="Share document" onClose={() => setShare(false)}>
+      {share && account && (
+        <ShareDialog
+          target={share}
+          api={api}
+          onClose={() => setShare(null)}
+          onChange={() => void refresh()}
+        />
+      )}
+      {share && !account && (
+        <Modal title="Share document" onClose={() => setShare(null)}>
           <p className="muted">
             Open this document in another browser on this server to edit
             together.
@@ -434,7 +552,7 @@ function OfficeApp({
             its address on both devices.
           </p>
           <div className="modal-actions">
-            <button className="primary-button" onClick={() => setShare(false)}>
+            <button className="primary-button" onClick={() => setShare(null)}>
               Keep creating
             </button>
           </div>

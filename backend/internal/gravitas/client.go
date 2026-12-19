@@ -227,7 +227,7 @@ func (c *Client) Start(w http.ResponseWriter, r *http.Request, register bool) er
 		return err
 	}
 	h := sha256.Sum256([]byte(f.Verifier))
-	q := url.Values{"callerURL": {c.AppURL}, "redirectURL": {c.AppURL + "/auth/gravitas/callback"}, "codeChallenge": {base64.RawURLEncoding.EncodeToString(h[:])}, "codeChallengeMethod": {"S256"}, "scope": {"profile.name profile.picture"}, "state": {f.State}}
+	q := url.Values{"callerURL": {c.AppURL}, "redirectURL": {c.AppURL + "/auth/gravitas/callback"}, "codeChallenge": {base64.RawURLEncoding.EncodeToString(h[:])}, "codeChallengeMethod": {"S256"}, "scope": {"profile.name profile.picture profile.username"}, "state": {f.State}}
 	if register {
 		q.Set("screen", "register")
 	}

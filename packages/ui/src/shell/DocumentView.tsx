@@ -52,6 +52,7 @@ function BlockBoundaryAdd({
   );
 }
 export function DocumentView({ session }: { session: DocumentSession }) {
+  const editable = !session.readOnly;
   const shared = useShared(getBlocks(session.doc));
   const moves = useShared(blockMoves(session.doc));
   const list = orderedBlocks(session.doc);
@@ -135,9 +136,13 @@ export function DocumentView({ session }: { session: DocumentSession }) {
         active,
         activeSlides,
         onNavigate: navigate,
-        onMove: reorder,
-        onAddAt: insertAtGap,
-        onDeleteBlock: setDeleteID,
+        ...(editable
+          ? {
+              onMove: reorder,
+              onAddAt: insertAtGap,
+              onDeleteBlock: setDeleteID,
+            }
+          : {}),
       }}
     >
       <ReferenceNavigation />
@@ -158,20 +163,27 @@ export function DocumentView({ session }: { session: DocumentSession }) {
                 <PenTool />
                 <Layout />
               </div>
-              <button
-                className="primary-button"
-                onClick={() => openInsert("start")}
-              >
-                <Plus size={18} />
-                Add your first block
-              </button>
+              {editable ? (
+                <button
+                  className="primary-button"
+                  onClick={() => openInsert("start")}
+                >
+                  <Plus size={18} />
+                  Add your first block
+                </button>
+              ) : (
+                <p>This document is empty.</p>
+              )}
             </div>
           )}
           {list.map((block, index) => {
             const id = block.get("id");
             const kind = block.get("kind") as BlockKind;
             return (
-              <BlockActionsProvider key={id} onDelete={() => setDeleteID(id)}>
+              <BlockActionsProvider
+                key={id}
+                onDelete={editable ? () => setDeleteID(id) : undefined}
+              >
                 <BlockToolsProvider blockID={id} active={active === id}>
                   <section
                     key={id}
@@ -188,6 +200,7 @@ export function DocumentView({ session }: { session: DocumentSession }) {
                       <BlockHeader
                         block={block}
                         documentID={session.id}
+                        readOnly={session.readOnly}
                         index={index}
                         count={list.length}
                         active={active === id}
@@ -209,11 +222,13 @@ export function DocumentView({ session }: { session: DocumentSession }) {
                       >
                         {kind === "doc" ? (
                           <DocEditor
+                            readOnly={session.readOnly}
                             fragment={block.get("content")}
                             session={session}
                           />
                         ) : kind === "canvas" ? (
                           <CanvasEditor
+                            readOnly={session.readOnly}
                             shapes={block.get("shapes")}
                             scope={id}
                             session={session}
@@ -248,7 +263,7 @@ export function DocumentView({ session }: { session: DocumentSession }) {
               </BlockActionsProvider>
             );
           })}
-          {list.length > 0 && activeIndex === 0 && (
+          {editable && list.length > 0 && activeIndex === 0 && (
             <div className="block-boundary previous">
               <BlockBoundaryAdd
                 direction="previous"
@@ -256,7 +271,7 @@ export function DocumentView({ session }: { session: DocumentSession }) {
               />
             </div>
           )}
-          {list.length > 0 && activeIndex === list.length - 1 && (
+          {editable && list.length > 0 && activeIndex === list.length - 1 && (
             <div className="block-boundary next">
               <BlockBoundaryAdd
                 direction="next"
@@ -270,12 +285,16 @@ export function DocumentView({ session }: { session: DocumentSession }) {
           active={active}
           activeSlides={activeSlides}
           onNavigate={navigate}
-          onMove={reorder}
-          onAddAt={insertAtGap}
-          onDeleteBlock={setDeleteID}
-          onAdd={() => openInsert("after")}
-          onDelete={() => setDeleteID(active)}
-          onUndo={() => undo.current?.undo()}
+          {...(editable
+            ? {
+                onMove: reorder,
+                onAddAt: insertAtGap,
+                onDeleteBlock: setDeleteID,
+                onAdd: () => openInsert("after"),
+                onDelete: () => setDeleteID(active),
+                onUndo: () => undo.current?.undo(),
+              }
+            : {})}
         />
         {insert !== null && (
           <Modal

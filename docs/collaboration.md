@@ -16,7 +16,7 @@ Hydration and registration hold the same room mutex, so live updates cannot over
 
 ## Reconnect and offline edits
 
-The browser opens its IndexedDB persistence before connecting. Every server update is applied to both the live document and a temporary remote-only document. At ready, the client compares their encoded states. If it has offline edits, it sends only the update missing from the remote state vector (including deletions). If the states match, opening a document emits no content update and does not change its updated timestamp.
+A signed-in editor or the local client opens IndexedDB before connecting. Viewers, link-only guests and background reference readers use in-memory sessions. Every server update is applied to both the live document and a temporary remote-only document. At ready, the client compares their encoded states. If it has offline edits, it sends only the update missing from the remote state vector (including deletions). If the states match, opening a document emits no content update and does not change its updated timestamp.
 
 While connected, local Yjs updates are forwarded immediately. The server persists, acknowledges the sender, and relays to peers. Incoming updates use a transport origin so they are not echoed. Delivery can repeat after a reconnect; Yjs application is idempotent. If an acknowledgement is lost, the next handshake reconciles against the already persisted update.
 
@@ -29,7 +29,10 @@ Awareness carries user name/color, active block ID, ProseMirror caret/selection,
 ## Server endpoints
 
 - `GET /api/health`
-- `GET /api/workspace`
+- `GET /api/workspace` returns only visible items, with inaccessible parents omitted.
+- `GET /api/sharing/<id>` returns direct and inherited rules to the owner.
+- `PATCH /api/sharing/<id>` changes one participant or the public link. Send `person` or `public: true` with a `role` of `editor`, `viewer`, `none`, or an empty string to remove the override.
+- `POST /api/links/open` records an authenticated visit to a public link by token.
 - `POST /api/documents` with `name`, `folderId`
 - `PATCH /api/documents/<id>` with optional `name`, `folderId`
 - `DELETE /api/documents/<id>`
@@ -38,6 +41,8 @@ Awareness carries user name/color, active block ID, ProseMirror caret/selection,
 - `DELETE /api/folders/<id>`
 - `GET /api/documents/<id>/ws`
 
-The server validates IDs, mutation payloads, parent folders, and folder cycles. Same-origin HTTP/WebSocket clients are allowed; `-allow-origin` permits an additional development origin. Loopback is the default bind address. Shared server mode is a trusted-workspace MVP without accounts, authentication, per-document ACLs, or content/schema validation of opaque Yjs payloads.
+The server validates IDs, mutation payloads, parent folders, and folder cycles. Same-origin HTTP/WebSocket clients are allowed; `-allow-origin` permits an additional development origin. Loopback is the default bind address. Local mode is for trusted devices. Hosted mode binds each Home to the authenticated issuer and subject. The initial `OFFICE_LEGACY_OWNER` migration reserves unowned items for the configured verified handle. After the first matching sign-in, the immutable account ID owns those items. A later startup preserves assigned owners and journal IDs.
+
+Public credentials travel in the URL fragment, the `X-Office-Link` request header, or the WebSocket subprotocol. A link grants access only within its active scope. Visitors can send presence, but content updates require editor access. Changing a role or moving a subtree rechecks open rooms. Close code `4403` tells the client to refresh access. The server validates permissions again before persisting each update. It treats Yjs content as opaque.
 
 The append-only journal and metadata files are single-process storage. Do not run multiple Go processes against one data directory. HTTP startup, journal-recovery failures, and disk-write failures are surfaced; the service does not acknowledge updates it cannot persist.
