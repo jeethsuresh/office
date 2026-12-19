@@ -3,7 +3,8 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { createReadStream } from 'node:fs';
 import { createServer } from 'node:net';
 const config = JSON.parse(await readFile('desktop-release.config.json', 'utf8'));
 const { chromium } = await import(config.slug === 'office' ? '@playwright/test' : 'playwright');
@@ -11,7 +12,6 @@ const { chromium } = await import(config.slug === 'office' ? '@playwright/test' 
 // Keep the disposable workspace on a local tmpfs across both real launches.
 const profileRoot = process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true'
   ? '/dev/shm' : os.tmpdir();
-const profile = await mkdtemp(path.join(profileRoot, config.slug + '-native-'));
 let executable = path.resolve(process.argv[2]);
 if (process.platform === 'darwin') {
   const directory = path.join(executable, 'Contents/MacOS');
@@ -19,6 +19,19 @@ if (process.platform === 'darwin') {
   assert.equal(files.length, 1);
   executable = path.join(directory, files[0]);
 }
+if (process.platform === 'linux' && config.slug === 'office') {
+  // Verify the packaged executable and its linked libraries before starting
+  // the UI timer. Read them sequentially on the runner's cold overlay mount.
+  const linked = execFileSync('ldd', [executable], {encoding: 'utf8'});
+  assert.doesNotMatch(linked, /=> not found/, 'Missing a native Linux dependency:\n' + linked);
+  const files = [executable, path.join(path.dirname(executable), 'resources/bin/office-server'),
+    ...Array.from(linked.matchAll(/=> (\/.*?) \(0x/g), match => match[1])];
+  for (const file of new Set(files)) {
+    const stream = createReadStream(file, {highWaterMark: 1024 * 1024});
+    for await (const chunk of stream) { /* Verify readability with bounded memory. */ }
+  }
+}
+const profile = await mkdtemp(path.join(profileRoot, config.slug + '-native-'));
 const launch = async () => {
   const reservation = createServer();
   await new Promise(resolve => reservation.listen(0, '127.0.0.1', resolve));
@@ -50,11 +63,16 @@ const launch = async () => {
       if (launchError || child.exitCode !== null || child.signalCode !== null) throw launchError ?? new Error(`Native process exited (${child.exitCode ?? child.signalCode}): ${logs}`);
       if (logs.includes('Office could not start')) throw new Error(logs);
       try {
-        // Electron starts its debugging endpoint before the backend and
-        // BrowserWindow. Attach only after a page target actually exists.
-        const response = await fetch(`http://127.0.0.1:${port}/json/list`, {signal: AbortSignal.timeout(1000)});
-        if (response.ok && (await response.json()).some(target => target.type === 'page')) {
-          browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, {timeout: 30000});
+        // The debugging endpoint can be ready before BrowserWindow. Let
+        // firstWindow wait for the page independently of the launch probe.
+        const endpoint = logs.match(/DevTools listening on (ws:\/\/127\.0\.0\.1:\d+\/devtools\/browser\/[a-f0-9-]+)\s/i)?.[1];
+        const origin = `http://127.0.0.1:${port}`;
+        if (endpoint?.startsWith(`ws://127.0.0.1:${port}/`)) {
+          browser = await chromium.connectOverCDP(endpoint, {timeout: 30000});
+          break;
+        }
+        if ((await fetch(origin + '/json/version', {signal: AbortSignal.timeout(1000)})).ok) {
+          browser = await chromium.connectOverCDP(origin, {timeout: 30000});
           break;
         }
       } catch (error) { lastProbeError = error; }
@@ -82,7 +100,7 @@ const launch = async () => {
           await new Promise(resolve => setTimeout(resolve, 100));
         }
         if (child.exitCode === null && child.signalCode === null) {
-          child.kill();
+          child.kill('SIGKILL');
           throw new Error('Native application did not exit cleanly: ' + logs);
         }
         await deadline(browser.close().catch(() => {}));
