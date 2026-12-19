@@ -103,13 +103,13 @@ jobs:
           bun-version: '1.4.0'
       - name: Install Linux runtime libraries
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libgbm1 libasound2t64 xvfb
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 libnss3 libgbm1 libasound2t64 xvfb dbus-daemon
       - name: Build and exercise the complete native application
         if: runner.os != 'Linux'
         run: python3 scripts/desktop-build.py '${{ matrix.platform }}' '${{ matrix.arch }}'
       - name: Build and exercise the complete native Linux application
         if: runner.os == 'Linux'
-        run: xvfb-run -a python3 scripts/desktop-build.py linux x64
+        run: dbus-run-session -- xvfb-run -a python3 scripts/desktop-build.py linux x64
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: native-${{ matrix.platform }}-${{ matrix.arch }}

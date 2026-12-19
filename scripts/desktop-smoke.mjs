@@ -7,7 +7,11 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 const config = JSON.parse(await readFile('desktop-release.config.json', 'utf8'));
 const { chromium } = await import(config.slug === 'office' ? '@playwright/test' : 'playwright');
-const profile = await mkdtemp(path.join(os.tmpdir(), config.slug + '-native-'));
+// The Linux runner's layered filesystem is also busy building Docker images.
+// Keep the disposable workspace on a local tmpfs across both real launches.
+const profileRoot = process.platform === 'linux' && process.env.GITHUB_ACTIONS === 'true'
+  ? '/dev/shm' : os.tmpdir();
+const profile = await mkdtemp(path.join(profileRoot, config.slug + '-native-'));
 let executable = path.resolve(process.argv[2]);
 if (process.platform === 'darwin') {
   const directory = path.join(executable, 'Contents/MacOS');
@@ -35,14 +39,16 @@ const launch = async () => {
   child.once('error', error => { launchError = error; });
   let browser;
   try {
-    for (let attempt = 0; attempt < 120; attempt++) {
+    const deadline = Date.now() + 30000;
+    while (Date.now() < deadline) {
       if (launchError || child.exitCode !== null || child.signalCode !== null) throw launchError ?? new Error(`Native process exited (${child.exitCode ?? child.signalCode}): ${logs}`);
+      if (logs.includes('Office could not start')) throw new Error(logs);
       try {
         // Electron starts its debugging endpoint before the backend and
         // BrowserWindow. Attach only after a page target actually exists.
-        const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+        const response = await fetch(`http://127.0.0.1:${port}/json/list`, {signal: AbortSignal.timeout(1000)});
         if (response.ok && (await response.json()).some(target => target.type === 'page')) {
-          browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+          browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, {timeout: Math.max(1, deadline - Date.now())});
           break;
         }
       } catch {}
@@ -77,7 +83,8 @@ const launch = async () => {
       },
     };
   } catch (error) {
-    child.kill();
+    // A modal startup error can keep Electron alive after SIGTERM.
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     throw error;
   }
 };
