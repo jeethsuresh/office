@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"time"
 )
 
 type Role string
@@ -28,18 +29,27 @@ type Grant struct {
 	Account string `json:"account,omitempty"`
 	Role    Role   `json:"role"`
 }
+
+// LinkOpen is an owner-visible record, never a permission. The immutable
+// account ID keys the stored map but is not included in sharing responses.
+type LinkOpen struct {
+	Handle   string    `json:"handle"`
+	OpenedAt time.Time `json:"openedAt"`
+}
 type Policy struct {
-	Owner  string           `json:"owner"`
-	People map[string]Grant `json:"people,omitempty"`
-	Public Role             `json:"public,omitempty"`
-	Token  string           `json:"token,omitempty"`
-	Visits map[string]bool  `json:"visits,omitempty"`
+	LinkOpens map[string]LinkOpen `json:"linkOpens,omitempty"`
+	Owner     string              `json:"owner"`
+	People    map[string]Grant    `json:"people,omitempty"`
+	Public    Role                `json:"public,omitempty"`
+	Token     string              `json:"token,omitempty"`
+	Visits    map[string]bool     `json:"visits,omitempty"`
 }
 type Access struct {
 	Role   Role `json:"role,omitempty"`
 	Shared bool `json:"shared,omitempty"`
 }
 type Sharing struct {
+	LinkOpens       []LinkOpen      `json:"linkOpens,omitempty"`
 	People          map[string]Role `json:"people"`
 	Inherited       map[string]Role `json:"inherited"`
 	Public          Role            `json:"public"`
@@ -249,6 +259,15 @@ func (s *Store) Role(a Principal, id string) Role {
 	w := s.workspace
 	return w.role(a, w.chain(id, w.parents()))
 }
+
+// Only owner requests need the history. Keep it out of workspace projections.
+func (w Workspace) sharingDetails(path []string) Sharing {
+	v := w.sharing(path)
+	v.LinkOpens = slices.Collect(maps.Values(w.Policies[path[0]].LinkOpens))
+	slices.SortFunc(v.LinkOpens, func(a, b LinkOpen) int { return b.OpenedAt.Compare(a.OpenedAt) })
+	return v
+}
+
 func (s *Store) Sharing(a Principal, id string) (Sharing, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -257,7 +276,7 @@ func (s *Store) Sharing(a Principal, id string) (Sharing, error) {
 	if a.Local || w.role(a, path) != Owner {
 		return Sharing{}, ErrForbidden
 	}
-	return w.sharing(path), nil
+	return w.sharingDetails(path), nil
 }
 
 // An empty role removes the local override, restoring inheritance.
@@ -298,12 +317,12 @@ func (s *Store) Change(a Principal, id, handle string, role Role) (Sharing, erro
 	if err := s.commit(old); err != nil {
 		return Sharing{}, err
 	}
-	return s.workspace.sharing(path), nil
+	return s.workspace.sharingDetails(path), nil
 }
 
-// Visiting a link stores a bookmark on that grant, not a permanent invitation.
-// Disabling the link removes every bookmark and invalidates the previous URL.
-func (s *Store) Visit(a Principal, token string) error {
+// Visit saves a revocable bookmark on the grant and records the specific
+// document opened. A folder bookmark alone says nothing about its children.
+func (s *Store) Visit(a Principal, token, documentID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	old := s.workspace
@@ -314,15 +333,39 @@ func (s *Store) Visit(a Principal, token string) error {
 		if p.Token != token {
 			continue
 		}
-		if p.Owner == a.ID || p.Visits[a.ID] {
+		// Older clients only send the token for a direct document link.
+		if documentID == "" && s.hasDocument(id) {
+			documentID = id
+		}
+		if documentID != "" {
+			path := old.chain(documentID, old.parents())
+			// Check this exact token independently of any other grants, then
+			// enforce per-account restrictions even for a valid public URL.
+			a.Link = token
+			if !s.hasDocument(documentID) || old.role(Principal{Link: token}, path) == None || old.role(a, path) == None {
+				return ErrLink
+			}
+		}
+		bookmark := p.Owner != a.ID && !p.Visits[a.ID]
+		if bookmark {
+			p.Visits = maps.Clone(p.Visits)
+			if p.Visits == nil {
+				p.Visits = make(map[string]bool)
+			}
+			p.Visits[a.ID] = true
+			s.setPolicy(id, p)
+		}
+		if documentID != "" && a.Handle != "" {
+			doc := s.workspace.Policies[documentID]
+			doc.LinkOpens = maps.Clone(doc.LinkOpens)
+			if doc.LinkOpens == nil {
+				doc.LinkOpens = make(map[string]LinkOpen)
+			}
+			doc.LinkOpens[a.ID] = LinkOpen{Handle: a.Handle, OpenedAt: time.Now().UTC()}
+			s.setPolicy(documentID, doc)
+		} else if !bookmark {
 			return nil
 		}
-		p.Visits = maps.Clone(p.Visits)
-		if p.Visits == nil {
-			p.Visits = make(map[string]bool)
-		}
-		p.Visits[a.ID] = true
-		s.setPolicy(id, p)
 		return s.commit(old)
 	}
 	return ErrLink

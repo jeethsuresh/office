@@ -3,11 +3,11 @@ import { DeviceFeatures } from "./pwa";
 import { readOfflineSession, rememberSession, forgetSession, networkFailure } from "./offlineSession";
 import React, { useEffect, useRef, useState } from "react";
 import { App } from "@office/ui";
-import { appReturnPath, automaticSignInURL, linkReturnPath, restoreLink } from "./automaticSignIn";
+import { appReturnPath, automaticSignInURL, linkReturnPath, restoreLink, shouldSignIn } from "./automaticSignIn";
 import { createSessionMonitor } from "./sessionMonitor";
 import "./auth.css";
 
-type User = { issuer: string; sub: string; name?: string; picture?: string };
+type User = { issuer: string; sub: string; user_id?: string; name?: string; picture?: string };
 export function FederatedApp() {
   const readLink = () => new URLSearchParams(location.hash.slice(1)).get("link") ?? "";
   const [link, setLink] = useState(readLink);
@@ -35,10 +35,11 @@ export function FederatedApp() {
       if (!config.enabled) { sessionStorage.setItem("office-auth-mode", "local"); setLocal(true); return; }
       setDefaultDomain(config.defaultDomain);
       federatedRef.current = true;
-      sessionStorage.removeItem("office-auth-mode");
+      try { sessionStorage.removeItem("office-auth-mode"); } catch { /* Tab storage is optional for guests. */ }
       const session = await fetch("/auth/gravitas/session", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(10_000) });
       if (cancelled) return;
-      if (session.ok && location.hash.includes("resume=")) {
+      if ((session.ok || session.status === 401) && location.hash.includes("resume=")) {
+        if (!session.ok) automaticAttempted.current = true;
         const hash = restoreLink(location.hash, sessionStorage);
         history.replaceState(null, "", location.pathname + location.search + hash);
         setLink(readLink());
@@ -59,7 +60,7 @@ export function FederatedApp() {
       sessionURL: "/auth/gravitas/session", configURL: "/auth/gravitas/config", logoutURL: "/auth/gravitas/logout", csrfHeader: "X-Gravitas-CSRF",
       isAuthenticated: () => userRef.current !== null,
       onSession: value => { userRef.current = value; setUser(value); const saved = readOfflineSession<{defaultDomain: string}>(); if (saved) rememberSession({user: value, defaultDomain: saved.defaultDomain}); },
-      onRevoked: () => { void disconnectPush(); forgetSession(); userRef.current = null; setUser(null); },
+      onRevoked: () => { setLink(readLink()); void disconnectPush(); forgetSession(); userRef.current = null; setUser(null); },
       onAutoHint: setAutoSignIn,
       onUnavailable: value => setError(value ? "Sign-in is temporarily unavailable. Your local edits are kept on this device." : ""),
     });
@@ -75,20 +76,27 @@ export function FederatedApp() {
     document.addEventListener("visibilitychange", visibility);
     return () => { cancelled = true; monitor.dispose(); clearInterval(interval); window.removeEventListener("office:unauthorized", expired); window.removeEventListener("focus", resume); window.removeEventListener("online", resume); window.removeEventListener("pageshow", resume); document.removeEventListener("visibilitychange", visibility); };
   }, []);
-  const automaticURL = automaticSignInURL({ enabled: autoSignIn && !local && !link, hasSession: !!user, attempted: automaticAttempted.current, location });
+  const options = { enabled: autoSignIn && !local, hasSession: !!user, attempted: automaticAttempted.current, location };
+  const automatic = shouldSignIn(options);
   useEffect(() => {
-    if (checking || !automaticURL || automaticAttempted.current) return;
+    if (checking || !automatic || automaticAttempted.current) return;
     automaticAttempted.current = true;
-    window.location.replace(automaticURL);
-  }, [checking, automaticURL]);
+    // Stash the credential only when redirecting. A shared sign-in hint is
+    // never proof of identity, and tab storage may be disabled.
+    try {
+      const url = automaticSignInURL(options, link ? sessionStorage : undefined);
+      if (url) { window.location.replace(url); return; }
+    } catch { /* Keep public access available without tab storage. */ }
+    setAutoSignIn(false);
+  }, [checking, automatic, link]);
   if (local) return <div className="office-signed-in"><div className="office-session-bar"><span>Office</span><DeviceFeatures /></div><div className="office-workspace"><App /></div></div>;
-  if (checking || automaticURL) return <main className="office-auth"><p>Connecting to Gravitas…</p></main>;
+  if (checking || automatic) return <main className="office-auth"><p>Connecting to Gravitas…</p></main>;
   if (!user) {
     const next = appReturnPath(location);
     const query = new URLSearchParams({ next }).toString();
     if (link && /^[a-f0-9]{48}$/.test(link) && federatedRef.current) {
       return <div className="office-signed-in">
-        <div className="office-session-bar"><span>Public link</span>
+        <div className="office-session-bar"><span>Viewing as a guest</span>
           <button type="button" onClick={() => {
             try {
               const next = linkReturnPath(location.hash, sessionStorage);
@@ -124,5 +132,5 @@ export function FederatedApp() {
       userRef.current = null; setUser(null);
     } catch { setError("Sign-out failed. Please try again."); }
   };
-  return <div className="office-signed-in"><div className="office-session-bar"><span>{user.name || "Signed in"}</span><span role="status">{error}</span><DeviceFeatures /><button type="button" onClick={() => void logout()}>Sign out of Office</button></div><div className="office-workspace"><App key={`${user.issuer}|${user.sub}`} storageNamespace={`${user.issuer}|${user.sub}`} account={user} /></div></div>;
+  return <div className="office-signed-in"><div className="office-session-bar"><span>{user.name || user.user_id || "Signed in"}</span><span role="status">{error}</span><DeviceFeatures /><button type="button" onClick={() => void logout()}>Sign out of Office</button></div><div className="office-workspace"><App key={`${user.issuer}|${user.sub}`} storageNamespace={`${user.issuer}|${user.sub}`} account={user} /></div></div>;
 }

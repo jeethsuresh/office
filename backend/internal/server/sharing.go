@@ -72,12 +72,13 @@ func (s *Server) sharingRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("POST /api/links/open", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Token string `json:"token"`
+			Token      string `json:"token"`
+			DocumentID string `json:"documentId"`
 		}
 		if !decodeAccess(w, r, &body) {
 			return
 		}
-		err := s.Store.Visit(principal(r), body.Token)
+		err := s.Store.Visit(principal(r), body.Token, body.DocumentID)
 		result(w, map[string]bool{"ok": err == nil}, err)
 	})
 	mux.HandleFunc("GET /api/sharing/{id}", func(w http.ResponseWriter, r *http.Request) {

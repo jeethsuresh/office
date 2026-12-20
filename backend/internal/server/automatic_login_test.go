@@ -132,3 +132,28 @@ func exerciseAutomaticCallback(t *testing.T, handler http.Handler, app string) {
 		})
 	}
 }
+
+func TestStaleHintReturnsToPublicDocumentWithoutLoginLoop(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(st, "", "")
+	defer svc.Close()
+	svc.Federation = automaticLoginClient(t, "https://work.gravitas.cool")
+	handler := svc.Handler()
+	next := "/#document=welcome&resume=tab-key"
+	initial := httptest.NewRecorder()
+	handler.ServeHTTP(initial, httptest.NewRequest("GET", "/auth/gravitas/start?"+url.Values{"next": {next}, "prompt": {"none"}}.Encode(), nil))
+	authURL, err := initial.Result().Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/auth/gravitas/callback?"+url.Values{"state": {authURL.Query().Get("state")}, "error": {"login_required"}}.Encode(), nil)
+	req.AddCookie(initial.Result().Cookies()[0])
+	result := httptest.NewRecorder()
+	handler.ServeHTTP(result, req)
+	if result.Code != 303 || result.Header().Get("Location") != "/?auto=off#document=welcome&resume=tab-key" {
+		t.Fatalf("could not resume guest link: %d %s", result.Code, result.Header().Get("Location"))
+	}
+}

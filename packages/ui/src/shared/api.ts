@@ -1,6 +1,7 @@
 export type Role = "owner" | "editor" | "viewer";
 export type Rule = "editor" | "viewer" | "none" | "";
 export type Sharing = {
+  linkOpens?: { handle: string; openedAt: string }[];
   people: Record<string, Rule>;
   inherited: Record<string, Rule>;
   public: Rule;
@@ -25,6 +26,14 @@ export type Workspace = {
   folders: Folder[];
   documents: DocumentMeta[];
 };
+export class WorkspaceRequestError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 export class WorkspaceAPI {
   constructor(
     readonly baseURL = location.origin,
@@ -51,12 +60,15 @@ export class WorkspaceAPI {
         location.reload();
       if (res.status === 401)
         window.dispatchEvent(new Event("office:unauthorized"));
-      throw new Error(value.error ?? "The workspace could not be reached");
+      throw new WorkspaceRequestError(
+        res.status,
+        value.error ?? "The workspace could not be reached",
+      );
     }
     return value;
   }
-  visit(token: string) {
-    return this.request("/links/open", "POST", { token });
+  visit(token: string, documentId?: string) {
+    return this.request("/links/open", "POST", { token, documentId });
   }
   sharing(id: string) {
     return this.request<Sharing>(`/sharing/${id}`);

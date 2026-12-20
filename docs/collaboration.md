@@ -32,7 +32,7 @@ Awareness carries user name/color, active block ID, ProseMirror caret/selection,
 - `GET /api/workspace` returns only visible items, with inaccessible parents omitted.
 - `GET /api/sharing/<id>` returns direct and inherited rules to the owner.
 - `PATCH /api/sharing/<id>` changes one participant or the public link. Send `person` or `public: true` with a `role` of `editor`, `viewer`, `none`, or an empty string to remove the override.
-- `POST /api/links/open` records an authenticated visit to a public link by token.
+- `POST /api/links/open` saves a public link to the authenticated account using `token`. For document links, send `documentId` too, including when the token belongs to a parent folder. The server checks the link scope and the account’s role before recording the most recent open per account on that document. Only the owner’s sharing response includes `linkOpens` with verified handles and server timestamps. No access rule depends on this history.
 - `POST /api/documents` with `name`, `folderId`
 - `PATCH /api/documents/<id>` with optional `name`, `folderId`
 - `DELETE /api/documents/<id>`

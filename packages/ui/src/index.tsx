@@ -13,6 +13,7 @@ import { DocumentSession, type User } from "@office/collaboration";
 import {
   isOwned,
   WorkspaceAPI,
+  WorkspaceRequestError,
   type Workspace,
   type DocumentMeta,
 } from "./shared/api";
@@ -226,9 +227,19 @@ function OfficeApp({
       const token = params.get("link");
       if (account && token) {
         try {
-          await api.visit(token);
+          const target = readRoute();
+          await api.visit(
+            token,
+            target.view === "document" ? target.id : undefined,
+          );
         } catch (e) {
-          if (seq === requestID.current) setLinkError((e as Error).message);
+          // Keep the fragment for a retry or renewed session on transient
+          // failures. Only consume a definitively invalid link.
+          if (!(
+            e instanceof WorkspaceRequestError && [400, 403].includes(e.status)
+          ))
+            throw e;
+          if (seq === requestID.current) setLinkError(e.message);
         }
         if (seq !== requestID.current) return null;
         params.delete("link");
