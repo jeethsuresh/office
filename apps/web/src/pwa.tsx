@@ -1,5 +1,5 @@
 import { connectPush, disconnectPush, cleanupPush } from "./push";
-import { useEffect, useState } from "react";
+import { useSyncExternalStore, useEffect, useState } from "react";
 import "./pwa.css";
 type InstallEvent = Event & {
   prompt(): Promise<void>;
@@ -9,6 +9,31 @@ let installPrompt: InstallEvent | null = null;
 let registration: ServiceWorkerRegistration | null = null;
 let reloadForUpdate = false;
 const preferences = "office:device-notifications";
+// The Android shell publishes its own release after the hosted page loads.
+function subscribeToRelease(refresh: () => void) {
+  window.addEventListener("gravitas:release", refresh);
+  return () => window.removeEventListener("gravitas:release", refresh);
+}
+
+function VersionDetails() {
+  const android = useSyncExternalStore(
+    subscribeToRelease,
+    () => document.documentElement.dataset.androidRelease,
+    () => undefined,
+  );
+  const date = import.meta.env.RELEASE_DATE;
+  return (
+    <section>
+      <strong>Version</strong>
+      {android && <p>Android {android}</p>}
+      <p>
+        {android && "Web "}{import.meta.env.APP_VERSION} · Released{" "}
+        <time dateTime={date}>{date}</time>
+      </p>
+    </section>
+  );
+}
+
 export function registerPWA() {
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
@@ -198,6 +223,7 @@ export function DeviceFeatures() {
           </button>
         )}
         {message && <p role="status">{message}</p>}
+        <VersionDetails />
       </div>
     </details>
   );

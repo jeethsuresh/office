@@ -34,6 +34,16 @@ for (const [width, height] of [
       path: `test-results/office-${width}x${height}.png`,
     });
     await page.getByLabel("App and offline settings").click();
+    await expect(page.locator(".pwa-panel section")).toContainText(
+      /Version.*\d+\.\d+\.\d+ · Released \d{4}-\d{2}-\d{2}/,
+    );
+    await page.evaluate(() => {
+      document.documentElement.dataset.androidRelease = "2.5.3 · Released 2024-02-29";
+      window.dispatchEvent(new Event("gravitas:release"));
+    });
+    await expect(page.locator(".pwa-panel section")).toContainText(
+      "Android 2.5.3 · Released 2024-02-29",
+    );
     const keep = page.getByRole("button", { name: "Keep data on this device" });
     await keep.scrollIntoViewIfNeeded();
     await expect(keep).toBeInViewport();
