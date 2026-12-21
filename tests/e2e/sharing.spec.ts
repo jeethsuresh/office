@@ -130,8 +130,20 @@ test("private homes, folder invitations, public visits, role changes and live re
     ).toContainText("Written by an invited editor");
     await expect(guest.getByText("View only", { exact: true })).toBeVisible();
     await expect(button(guest, "Share")).toHaveCount(0);
+    await visitor.route(
+      "**/api/links/open",
+      (route) => route.fulfill({ status: 503, json: { error: "Try again" } }),
+      { times: 1 },
+    );
     await visitor.goto(publicURL);
+    await button(visitor, "Retry").click();
     await expect(visitor.getByText("View only", { exact: true })).toBeVisible();
+    expect(visitor.url()).not.toContain("link=");
+    await button(owner, "Done").click();
+    await button(owner, "Share document: Welcome").click();
+    await expect(
+      owner.getByRole("region", { name: "Signed-in link visitors" }),
+    ).toContainText("@visitor:gravitas.cool");
     await visitor.goto(url);
     await shared(visitor).click();
     await expect(button(visitor, "Open document: Welcome")).toBeVisible();
@@ -153,5 +165,95 @@ test("private homes, folder invitations, public visits, role changes and live re
     await Promise.all(
       [owner, reader, visitor, guest].map((page) => page.close()),
     );
+  }
+});
+
+test("Gravitas sign-in resumes a public document and attributes the open only to the verified account", async ({
+  browser,
+}) => {
+  const owner = await open(browser, "owner");
+  const visitor = await open(browser);
+  const stale = await open(browser);
+  try {
+    await owner.goto(url);
+    await button(owner, "New document").click();
+    await owner.getByLabel("Name", { exact: true }).fill("Link attribution");
+    await button(owner, "Create").click();
+    await button(owner, "Share").click();
+    await owner.getByLabel("Public link access").selectOption("viewer");
+    const link = owner.getByLabel("Share link", { exact: true });
+    await expect(link).toHaveValue(/&link=[a-f0-9]{48}$/);
+    const publicURL = await link.inputValue();
+    const token = publicURL.split("&link=")[1];
+    const history = owner.getByRole("region", {
+      name: "Signed-in link visitors",
+    });
+    // Simulate the shared hint and the two possible returns from IAM. All
+    // session validation, permissions and sharing data use the Go fixture.
+    for (const page of [stale, visitor]) {
+      const starts: string[] = [];
+      await page.route("**/auth/gravitas/config", (route) =>
+        route.fulfill({
+          json: {
+            enabled: true,
+            autoSignIn: true,
+            defaultDomain: "gravitas.cool",
+          },
+        }),
+      );
+      await page.route("**/auth/gravitas/start?*", async (route) => {
+        starts.push(route.request().url());
+        const next = new URL(starts[0]).searchParams.get("next")!;
+        if (page === visitor) {
+          await page
+            .context()
+            .addCookies([{ name: "fixture", value: "visitor", url }]);
+        }
+        await route.fulfill({
+          status: 303,
+          headers: {
+            Location: page === visitor ? next : "/?auto=off" + next.slice(1),
+          },
+        });
+      });
+      await page.goto(publicURL);
+      await expect(page.getByText("View only", { exact: true })).toBeVisible();
+      expect(starts).toHaveLength(1);
+      expect(starts[0]).not.toContain(token);
+      expect(new URL(starts[0]).searchParams.get("prompt")).toBe("none");
+      if (page === stale) {
+        await expect(page.getByText("Viewing as a guest")).toBeVisible();
+        await expect(button(page, "Share")).toHaveCount(0);
+      } else {
+        await expect(page.locator(".office-session-bar")).toContainText(
+          "@visitor:gravitas.cool",
+        );
+        expect(page.url()).not.toContain("link=");
+        await button(page, "Share").click();
+        await expect(page.getByText("Signed-in link visitors")).toHaveCount(0);
+        await button(page, "Done").click();
+        await button(page, "Open workspace").click();
+        await shared(page).click();
+        await expect(
+          button(page, "Open document: Link attribution"),
+        ).toBeVisible();
+      }
+      await button(owner, "Done").click();
+      await button(owner, "Share").click();
+      await expect(owner.getByLabel("Public link access")).toHaveValue(
+        "viewer",
+      );
+      if (page === stale) await expect(history).toHaveCount(0);
+      else {
+        await expect(history.getByText("@visitor:gravitas.cool")).toBeVisible();
+        await expect(history.locator("time")).toHaveCount(1);
+        await expect(
+          owner.getByLabel("Access for @visitor:gravitas.cool"),
+        ).toHaveCount(0);
+      }
+    }
+    await owner.screenshot({ path: "test-results/link-visitors.png" });
+  } finally {
+    await Promise.all([owner, visitor, stale].map((page) => page.close()));
   }
 });

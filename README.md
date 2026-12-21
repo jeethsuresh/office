@@ -41,11 +41,11 @@ The standalone web server uses `.office-data/`; desktop uses its own application
 
 ## Hosted sharing
 
-At [Office](https://work.gravitas.cool), each Gravitas account opens in its own private **Home**. Use the sidebar or the compact tabs to switch to **Shared with Me**. It lists invitations and public links opened while signed in. Signed-out visitors can sign in from a public link to save it. A shared folder also appears as a navigable tree, and its accessible documents are individually searchable. The people badge marks shared items.
+At [Office](https://work.gravitas.cool), each Gravitas account opens in its own private **Home**. Use the sidebar or the compact tabs to switch to **Shared with Me**. It lists invitations and public links opened while signed in. Office checks for an existing Gravitas session before showing **Viewing as a guest**. Guests can sign in from a public link to save it. In a document’s **Share** dialog, only its owner can see **Signed-in link visitors**, with each account’s verified handle and most recent public link open. Opening a folder alone does not count as opening its documents. A shared folder also appears as a navigable tree, and its accessible documents are individually searchable. The people badge marks shared items.
 
 Choose **Share** on a document or folder. Invite a Gravitas username as a viewer or editor, or change link access from restricted to anyone with the link. Viewers can read and navigate. Editors can change content, rename items when signed in, and create items inside editable folders. New items in a shared folder belong to its owner. Only the owner can move, delete, or change sharing settings.
 
-The nearest rule for a participant overrides their inherited access, including **No access**. Use **Inherit** to restore the folder rule. Link permissions follow a separate inheritance chain. A public link works without authentication, so restrict it to prevent anonymous access. Turning a link off revokes its URL and saved visits. Moving a folder updates inherited access throughout its subtree.
+The nearest rule for a participant overrides their inherited access, including **No access**. Use **Inherit** to restore the folder rule. Link permissions follow a separate inheritance chain. A public link works without authentication, so restrict it to prevent anonymous access. Turning a link off revokes its URL and saved bookmarks. The owner’s visitor history remains and grants no access. Moving a folder updates inherited access throughout its subtree.
 
 ## Another browser or device on a local server
 

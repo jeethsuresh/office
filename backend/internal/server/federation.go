@@ -63,7 +63,17 @@ func (s *Server) federated(next http.Handler) http.Handler {
 		mux.HandleFunc("GET /auth/gravitas/callback", func(w http.ResponseWriter, r *http.Request) {
 			identity, back, err := c.Callback(w, r)
 			if err != nil {
+				// A stale shared sign-in hint must not strand a public visitor
+				// on the login page. The resume key is local to the original tab.
 				if errors.Is(err, gravitas.ErrLoginRequired) {
+					backURL, parseErr := url.Parse(gravitas.SafeNext(back))
+					if parseErr == nil && backURL.Path == "/" {
+						fragment, _ := url.ParseQuery(backURL.Fragment)
+						if fragment.Get("resume") != "" {
+							http.Redirect(w, r, "/?auto=off#"+backURL.EscapedFragment(), http.StatusSeeOther)
+							return
+						}
+					}
 					http.Redirect(w, r, "/login?auto=off&next="+url.QueryEscape(gravitas.SafeNext(back)), http.StatusSeeOther)
 					return
 				}
@@ -142,6 +152,20 @@ func (s *Server) federated(next http.Handler) http.Handler {
 				if len(token) != 48 || !store.ValidID(token) || (r.Method != http.MethodGet && !s.Federation.ValidMutation(r)) {
 					fail(w, 403, store.ErrForbidden)
 					return
+				}
+				// Another tab may have signed in since the guest view mounted.
+				// Reload into the account flow before opening the link. Never
+				// return someone's private Home to an anonymous workspace.
+				if _, err := r.Cookie(gravitas.SessionCookie); err == nil {
+					identity, err := s.Federation.Session(r)
+					if errors.Is(err, gravitas.ErrUnavailable) {
+						s.federationError(w, err)
+						return
+					}
+					if err == nil && identity.UserID != "" {
+						fail(w, 409, errors.New("account changed"))
+						return
+					}
 				}
 				next.ServeHTTP(w, asPrincipal(r, store.Principal{Link: token}))
 				return

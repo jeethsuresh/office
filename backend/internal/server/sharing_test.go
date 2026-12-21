@@ -142,6 +142,14 @@ func TestSharingHTTPAndLiveRooms(t *testing.T) {
 	if err := json.Unmarshal([]byte(call("owner", "PATCH", "/api/sharing/studio", `{"public":true,"role":"editor"}`, 200)), &share); err != nil || share.Token == "" {
 		t.Fatalf("no public link: %v", err)
 	}
+	mixed := httptest.NewRequest("GET", "/api/workspace", nil)
+	mixed.AddCookie(users["visitor"])
+	mixed.Header.Set("X-Office-Link", share.Token)
+	response = httptest.NewRecorder()
+	handler.ServeHTTP(response, mixed)
+	if response.Code != 409 || !strings.Contains(response.Body.String(), "account changed") {
+		t.Fatal("signed-in browser stayed in guest mode")
+	}
 	call(share.Token, "GET", "/api/workspace", "", 200)
 	call(share.Token, "GET", "/api/sharing/studio", "", 401)
 	call(share.Token, "POST", "/api/documents", `{"name":"Guest home"}`, 403)
@@ -152,6 +160,14 @@ func TestSharingHTTPAndLiveRooms(t *testing.T) {
 	call("visitor", "POST", "/api/links/open", `{"token":"`+share.Token+`"}`, 200)
 	if !strings.Contains(call("visitor", "GET", "/api/workspace", "", 200), "Welcome") {
 		t.Fatal("public visit not remembered")
+	}
+	call("", "POST", "/api/links/open", `{"token":"`+share.Token+`","documentId":"welcome"}`, 401)
+	call("visitor", "POST", "/api/links/open", `{"token":"`+share.Token+`","documentId":"welcome","handle":"@owner:gravitas.cool"}`, 400)
+	call("visitor", "POST", "/api/links/open", `{"token":"`+share.Token+`","documentId":"welcome"}`, 200)
+	call("visitor", "GET", "/api/sharing/welcome", "", 403)
+	history := call("owner", "GET", "/api/sharing/welcome", "", 200)
+	if !strings.Contains(history, `"handle":"@visitor:gravitas.cool"`) || strings.Contains(history, "subject-visitor") {
+		t.Fatalf("expected only verified handle in owner history: %s", history)
 	}
 	c = ws(share.Token, 101)
 	if err := c.WriteMessage(websocket.BinaryMessage, []byte{Update, 9, 8}); err != nil || frame(t, c)[0] != Ack {

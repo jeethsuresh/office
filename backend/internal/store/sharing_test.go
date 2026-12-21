@@ -174,14 +174,14 @@ func TestPublicVisitsAndSeparateInvitationRoles(t *testing.T) {
 	if len(token) != 48 || s.Role(guest, doc.ID) != Editor || s.Role(guest, other.ID) != None || len(mustView(t, s, b).Documents) != 0 {
 		t.Fatal("unvisited link visible or link scope invalid")
 	}
-	if err := s.Visit(b, token); err != nil {
+	if err := s.Visit(b, token, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Visit(b, token); err != nil {
+	if err := s.Visit(b, token, ""); err != nil {
 		t.Fatal(err)
 	}
 	mustChange(t, s, a, root.ID, c.Handle, Viewer)
-	if err := s.Visit(c, token); err != nil {
+	if err := s.Visit(c, token, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SignIn(c); err != nil {
@@ -215,7 +215,78 @@ func TestPublicVisitsAndSeparateInvitationRoles(t *testing.T) {
 	}
 	mustChange(t, s, a, root.ID, "", None)
 	next := mustChange(t, s, a, root.ID, "", Viewer)
-	if next.Token == token || s.Role(guest, doc.ID) != None || s.Role(b, doc.ID) != None || !errors.Is(s.Visit(b, token), ErrLink) {
+	if next.Token == token || s.Role(guest, doc.ID) != None || s.Role(b, doc.ID) != None || !errors.Is(s.Visit(b, token, ""), ErrLink) {
 		t.Fatal("disabled link was resurrected")
+	}
+}
+
+func TestDocumentLinkOpensAreScopedAndSeparateFromAccess(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, reader, other := account("owner"), account("reader"), account("other")
+	folder, _ := s.AddFolderAs(owner, "Shared", "")
+	doc, _ := s.AddDocumentAs(owner, "Read", folder.ID)
+	sibling, _ := s.AddDocumentAs(owner, "Unread", folder.ID)
+	private, _ := s.AddDocumentAs(owner, "Private", "")
+	token := mustChange(t, s, owner, folder.ID, "", Viewer).Token
+	if err := s.Visit(reader, token, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{doc.ID, sibling.ID, folder.ID} {
+		if details, err := s.Sharing(owner, id); err != nil || len(details.LinkOpens) != 0 {
+			t.Fatal("folder bookmark counted as a document open")
+		}
+	}
+	mustChange(t, s, owner, doc.ID, other.Handle, None)
+	for _, tc := range []struct {
+		who Principal
+		id  string
+	}{
+		{other, doc.ID}, {reader, private.ID}, {Principal{Link: token}, doc.ID}, {reader, folder.ID},
+	} {
+		if err := s.Visit(tc.who, token, tc.id); !errors.Is(err, ErrLink) {
+			t.Fatalf("unauthorized open for %q: %v", tc.id, err)
+		}
+	}
+	if err := s.Visit(reader, token, doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.Sharing(owner, doc.ID)
+	if err != nil || len(first.LinkOpens) != 1 || first.LinkOpens[0].Handle != reader.Handle || first.LinkOpens[0].OpenedAt.IsZero() {
+		t.Fatalf("wrong link visitor: %+v, %v", first, err)
+	}
+	reader.Handle = "@renamed:gravitas.cool"
+	if err := s.Visit(reader, token, doc.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Sharing(reader, doc.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatal("reader saw history")
+	}
+	for _, who := range []Principal{owner, reader, {Link: token}} {
+		raw, _ := json.Marshal(mustView(t, s, who))
+		if bytes.Contains(raw, []byte("linkOpens")) || bytes.Contains(raw, []byte(reader.Handle)) {
+			t.Fatal("workspace leaked visitor history")
+		}
+	}
+	mustChange(t, s, owner, folder.ID, "", None)
+	s, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	details, err := s.Sharing(owner, doc.ID)
+	if err != nil || len(details.LinkOpens) != 1 || details.LinkOpens[0].Handle != reader.Handle || details.LinkOpens[0].OpenedAt.Before(first.LinkOpens[0].OpenedAt) {
+		t.Fatalf("lost or duplicated visitor: %+v, %v", details, err)
+	}
+	if s.Role(reader, doc.ID) != None || s.Recipients(doc.ID)[reader.ID] {
+		t.Fatal("history granted access after revocation")
+	}
+	if s.List().Documents[1].UpdatedAt != doc.UpdatedAt {
+		t.Fatal("open changed the document timestamp")
+	}
+	if details, _ := s.Sharing(owner, sibling.ID); len(details.LinkOpens) != 0 {
+		t.Fatal("unopened sibling logged")
 	}
 }

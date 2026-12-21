@@ -6,15 +6,30 @@ export function appReturnPath(current: AppLocation): string {
   return current.pathname === "/login" ? "/" + current.hash : current.pathname + current.search + current.hash;
 }
 
-export function automaticSignInURL(options: {
+type SignInOptions = {
   enabled: boolean;
   hasSession: boolean;
   attempted: boolean;
   location: AppLocation;
-}): string | null {
-  if (!options.enabled || options.hasSession || options.attempted ||
-      new URLSearchParams(options.location.search).get("auto") === "off") return null;
-  return "/auth/gravitas/start?" + new URLSearchParams({ next: appReturnPath(options.location), prompt: "none" });
+};
+
+export function shouldSignIn(options: SignInOptions) {
+  return options.enabled && !options.hasSession && !options.attempted &&
+    new URLSearchParams(options.location.search).get("auto") !== "off";
+}
+
+export function automaticSignInURL(options: SignInOptions, storage?: Storage): string | null {
+  if (!shouldSignIn(options)) return null;
+  const { hash } = options.location;
+  const link = new URLSearchParams(hash.slice(1)).get("link");
+  let next: string;
+  if (link !== null) {
+    if (!storage || !/^[a-f0-9]{48}$/.test(link)) return null;
+    next = linkReturnPath(hash, storage);
+  } else {
+    next = appReturnPath(options.location);
+  }
+  return "/auth/gravitas/start?" + new URLSearchParams({ next, prompt: "none" });
 }
 
 // Keep the bearer token out of sign-in URLs and HTTP logs. Only a random

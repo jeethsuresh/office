@@ -37,3 +37,25 @@ test("public links resume once without exposing the link credential in login req
   expect(restoreLink(next.slice(1),storage)).toBe(hash);
   expect(restoreLink(next.slice(1),storage)).not.toContain(token);
 });
+
+test("passive sign-in for a public document sends only a single-use return key", () => {
+  const token = "b".repeat(48);
+  const hash = "#document=welcome&link=" + token;
+  const request = { ...options, location: { ...current, hash } };
+  const storage = new Map<string, string>();
+  const tab = {
+    setItem: (k: string, v: string) => storage.set(k, v),
+    getItem: (k: string) => storage.get(k),
+    removeItem: (k: string) => storage.delete(k),
+  } as unknown as Storage;
+  expect(automaticSignInURL(request)).toBeNull();
+  expect(automaticSignInURL({ ...request, hasSession: true }, tab)).toBeNull();
+  expect(storage.size).toBe(0);
+  const url = new URL(automaticSignInURL(request, tab)!, "https://app.example");
+  expect(url.searchParams.get("prompt")).toBe("none");
+  expect(url.href).not.toContain(token);
+  const next = url.searchParams.get("next")!;
+  expect(next).toStartWith("/#document=welcome&resume=");
+  expect(restoreLink(next.slice(1), tab)).toBe(hash);
+  expect(storage.size).toBe(0);
+});

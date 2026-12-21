@@ -212,6 +212,24 @@ export function ShareDialog({
               prevent anonymous access.
             </p>
           )}
+          {settings.linkOpens?.length ? (
+            <section aria-label="Signed-in link visitors">
+              <h3>
+                <Users size={16} /> Signed-in link visitors
+              </h3>
+              {settings.linkOpens.map(({ handle, openedAt }) => (
+                <div className="permission-row" key={handle + openedAt}>
+                  <div>{handle}</div>
+                  <time dateTime={openedAt} title="Last opened">
+                    {new Date(openedAt).toLocaleString(undefined, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    })}
+                  </time>
+                </div>
+              ))}
+            </section>
+          ) : null}
         </>
       )}
       {!owner && (
