@@ -222,11 +222,13 @@ test("Gravitas sign-in resumes a public document and attributes the open only to
       expect(starts[0]).not.toContain(token);
       expect(new URL(starts[0]).searchParams.get("prompt")).toBe("none");
       if (page === stale) {
-        await expect(page.getByText("Viewing as a guest")).toBeVisible();
+        await page.getByRole("button", { name: "Account menu: Viewing as a guest" }).click();
+        await expect(page.getByRole("button", { name: "Sign in to save to Shared with Me" })).toBeVisible();
+        await page.keyboard.press("Escape");
         await expect(button(page, "Share")).toHaveCount(0);
       } else {
-        await expect(page.locator(".office-session-bar")).toContainText(
-          "@visitor:gravitas.cool",
+        await expect(page.getByRole("button", { name: /Account menu:/ })).toHaveAttribute(
+          "title", "@visitor:gravitas.cool",
         );
         expect(page.url()).not.toContain("link=");
         await button(page, "Share").click();

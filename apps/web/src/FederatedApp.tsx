@@ -89,23 +89,24 @@ export function FederatedApp() {
     } catch { /* Keep public access available without tab storage. */ }
     setAutoSignIn(false);
   }, [checking, automatic, link]);
-  if (local) return <div className="office-signed-in"><div className="office-session-bar"><span>Office</span><DeviceFeatures /></div><div className="office-workspace"><App /></div></div>;
+  if (local) return <div className="office-signed-in"><div className="office-workspace"><App accountMenu={{ label: "Office", content: <DeviceFeatures /> }} /></div></div>;
   if (checking || automatic) return <main className="office-auth"><p>Connecting to Gravitas…</p></main>;
   if (!user) {
     const next = appReturnPath(location);
     const query = new URLSearchParams({ next }).toString();
     if (link && /^[a-f0-9]{48}$/.test(link) && federatedRef.current) {
       return <div className="office-signed-in">
-        <div className="office-session-bar"><span>Viewing as a guest</span>
-          <button type="button" onClick={() => {
-            try {
-              const next = linkReturnPath(location.hash, sessionStorage);
-              location.assign("/login?auto=off&" + new URLSearchParams({next}));
-            } catch {setError("Enable tab storage to save this link when signing in.")}
-          }}>Sign in to save to Shared with Me</button>
-          {error && <span role="alert">{error}</span>}
+        <div className="office-workspace">
+          <App key={link} publicLink={link} sessionMessage={error}
+            accountMenu={{ label: "Viewing as a guest", content:
+              <button className="account-session-action" type="button" onClick={() => {
+                try {
+                  const next = linkReturnPath(location.hash, sessionStorage);
+                  location.assign("/login?auto=off&" + new URLSearchParams({next}));
+                } catch {setError("Enable tab storage to save this link when signing in.")}
+              }}>Sign in to save to Shared with Me</button>
+            }} />
         </div>
-        <div className="office-workspace"><App key={link} publicLink={link} /></div>
       </div>;
     }
     return <main className="office-auth"><section className="office-auth-card">
@@ -132,5 +133,14 @@ export function FederatedApp() {
       userRef.current = null; setUser(null);
     } catch { setError("Sign-out failed. Please try again."); }
   };
-  return <div className="office-signed-in"><div className="office-session-bar"><span>{user.name || user.user_id || "Signed in"}</span><span role="status">{error}</span><DeviceFeatures /><button type="button" onClick={() => void logout()}>Sign out of Office</button></div><div className="office-workspace"><App key={`${user.issuer}|${user.sub}`} storageNamespace={`${user.issuer}|${user.sub}`} account={user} /></div></div>;
+  return <div className="office-signed-in"><div className="office-workspace"><App
+    key={`${user.issuer}|${user.sub}`}
+    storageNamespace={`${user.issuer}|${user.sub}`}
+    account={user}
+    sessionMessage={error}
+    accountMenu={{ label: user.name?.trim() || user.user_id || "Signed in", content: <>
+      <DeviceFeatures />
+      <button className="account-session-action" type="button" onClick={() => void logout()}>Sign out of Office</button>
+    </> }}
+  /></div></div>;
 }
