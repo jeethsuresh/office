@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   Check,
@@ -29,7 +29,7 @@ import { ShareDialog } from "./shell/ShareDialog";
 import type { ItemAction } from "./shell/Sidebar";
 import { WorkspaceBrowser } from "./shell/WorkspaceBrowser";
 import { Presence } from "./shell/Presence";
-import { AccountAvatar, type AccountProfile } from "./shell/AccountAvatar";
+import { AccountAvatar, AccountMenu, type AccountProfile } from "./shell/AccountAvatar";
 import { OfficeDataProvider } from "./shared/OfficeData";
 const empty: Workspace = { id: "", folders: [], documents: [] };
 type Route =
@@ -156,6 +156,8 @@ export function App(props: {
   storageNamespace?: string;
   account?: AccountProfile;
   publicLink?: string;
+  accountMenu?: { label: string; content: ReactNode };
+  sessionMessage?: string;
 }) {
   return (
     <WorkspaceToolsProvider>
@@ -167,10 +169,14 @@ function OfficeApp({
   storageNamespace = "local",
   publicLink = "",
   account,
+  accountMenu,
+  sessionMessage,
 }: {
   storageNamespace?: string;
   publicLink?: string;
   account?: AccountProfile;
+  accountMenu?: { label: string; content: ReactNode };
+  sessionMessage?: string;
 }) {
   const api = useMemo(
     () =>
@@ -421,7 +427,11 @@ function OfficeApp({
                 />
               </>
             )}
-            {account && <AccountAvatar account={account} />}
+            {accountMenu ? (
+              <AccountMenu account={account} label={accountMenu.label}>
+                {accountMenu.content}
+              </AccountMenu>
+            ) : account && <AccountAvatar account={account} />}
             {document && document.role !== "viewer" && !publicLink && (
               <button
                 className="icon-button"
@@ -436,6 +446,9 @@ function OfficeApp({
             )}
           </div>
         </header>
+        {sessionMessage && (
+          <div className="connection-banner" role="status">{sessionMessage}</div>
+        )}
         {linkError && (
           <div className="connection-banner" role="alert">
             {linkError}

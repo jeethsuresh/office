@@ -2,12 +2,11 @@
   "name": "Office",
   "directory": "apps/desktop",
   "engine": "electron",
-  "version": "0.1.4",
-  "versionCode": 1004,
+  "version": "0.1.5",
+  "versionCode": 1005,
   "bunVersion": "1.4.0",
   "changes": [
-    "Open Office in Home and browse folders from the sidebar.",
-    "Switch between list and icon views with clearer folder navigation."
+    "Combine account and device settings into the profile dropdown in the main header."
   ],
   "schemaVersion": 1,
   "slug": "office",

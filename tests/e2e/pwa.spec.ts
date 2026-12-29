@@ -33,6 +33,7 @@ for (const [width, height] of [
     await page.screenshot({
       path: `test-results/office-${width}x${height}.png`,
     });
+    await page.getByRole("button", { name: "Account menu: Office" }).click();
     await page.getByLabel("App and offline settings").click();
     await expect(page.locator(".pwa-panel section")).toContainText(
       /Version.*\d+\.\d+\.\d+ · Released \d{4}-\d{2}-\d{2}/,
@@ -47,7 +48,7 @@ for (const [width, height] of [
     const keep = page.getByRole("button", { name: "Keep data on this device" });
     await keep.scrollIntoViewIfNeeded();
     await expect(keep).toBeInViewport();
-    const panel = await page.locator(".pwa-panel").boundingBox();
+    const panel = await page.locator(".account-menu-panel").boundingBox();
     expect(panel!.y + panel!.height).toBeLessThanOrEqual(height);
   });
 }
@@ -179,8 +180,9 @@ test("notification permission is requested only after the user opts in", async (
     });
   });
   await page.goto("/");
-  await page.getByLabel("App and offline settings").waitFor();
+  await page.getByRole("button", { name: "Account menu: Office" }).waitFor();
   expect(await page.evaluate(() => (window as any).permissionCalls)).toBe(0);
+  await page.getByRole("button", { name: "Account menu: Office" }).click();
   await page.getByLabel("App and offline settings").click();
   await page
     .getByRole("button", { name: "Enable notifications", exact: true })
@@ -238,6 +240,7 @@ test("Web Push subscribes explicitly and delivers with no app page open, gated b
   await page.goto("/");
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
   expect(subscriptions).toBe(0);
+  await page.getByRole("button", { name: "Account menu: Office" }).click();
   await page.getByLabel("App and offline settings").click();
   await page
     .getByRole("button", { name: "Enable notifications", exact: true })
@@ -291,6 +294,7 @@ test("Web Push subscribes explicitly and delivers with no app page open, gated b
     (self as any).shownNotices = [];
   });
   await page.goto("/");
+  await page.getByRole("button", { name: "Account menu: Office" }).click();
   await page.getByLabel("App and offline settings").click();
   await page.getByRole("button", { name: "Turn off notifications" }).click();
   await expect(

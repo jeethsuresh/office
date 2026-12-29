@@ -4229,3 +4229,61 @@ html, body, #root { width: 100%; height: 100%; min-width: 0; }
 .workspace-layout .browser-heading > div:first-child { min-width: 0; }
 .workspace-layout .browser-create { flex-shrink: 1; justify-content: flex-end; }
 @media (max-width: 1150px) { .workspace-layout .browser-create { justify-content: flex-start; } }
+
+/* Profile actions share the existing workspace header. */
+.topbar { position: relative; }
+.account-menu { flex: none; }
+.account-menu-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  padding: 0;
+  min-width: 36px;
+  min-height: 36px;
+}
+.account-menu-trigger:focus-visible {
+  outline: 2px solid #315b43;
+  outline-offset: 2px;
+}
+.account-menu-trigger:hover .account-avatar,
+.account-menu-trigger[aria-expanded="true"] .account-avatar {
+  box-shadow: 0 0 0 2px #a3a99c;
+}
+.account-menu-panel {
+  position: absolute;
+  right: 10px;
+  top: calc(100% + 4px);
+  z-index: 101;
+  width: min(320px, calc(100% - 20px));
+  max-height: calc(100dvh - 112px - env(safe-area-inset-bottom));
+  overflow: auto;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: #29332d;
+  background: var(--paper);
+  box-shadow: 0 8px 35px #0003;
+  font: 13px system-ui, sans-serif;
+}
+.account-menu-panel[hidden] { display: none; }
+.account-menu-name { overflow-wrap: anywhere; }
+.account-session-action {
+  text-align: left;
+  padding: 8px 12px;
+  min-height: 44px;
+  border: 1px solid #a3a99c;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+.account-session-action:focus-visible {
+  outline: 2px solid #315b43;
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .account-menu-trigger { min-width: 40px; min-height: 40px; }
+}
